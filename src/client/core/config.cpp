@@ -125,6 +125,16 @@ void loadConfig() {
         else if (is("blockesp.hoppers")) s.blockEspHoppers = readBool(value);
         else if (is("blockesp.shulkers")) s.blockEspShulkers = readBool(value);
         else if (is("blockesp.stands")) s.blockEspStands = readBool(value);
+        else if (is("xray.enabled")) s.xrayEnabled = readBool(value);
+        else if (is("xray.range")) s.xrayRange = static_cast<float>(atof(value));
+        else if (is("xray.fill")) s.xrayFill = static_cast<float>(atof(value));
+        else if (is("xray.cave")) s.xrayCave = readBool(value);
+        else if (is("xray.list")) snprintf(s.xrayList, sizeof(s.xrayList), "%s", value);
+        else if (is("basefinder.enabled")) s.baseFinderEnabled = readBool(value);
+        else if (is("basefinder.chunks")) s.baseFinderChunks = atoi(value);
+        else if (is("basefinder.threshold")) s.baseFinderThreshold = atoi(value);
+        else if (is("basefinder.loose")) s.baseFinderLoose = readBool(value);
+        else if (is("basefinder.labels")) s.baseFinderLabels = readBool(value);
         else if (is("blockesp.list")) {
             std::string list(value);
             while (!list.empty() && (list.back() == '\n' || list.back() == '\r')) list.pop_back();
@@ -218,6 +228,16 @@ void saveConfig() {
     fprintf(file, "blockesp.shulkers=%d\n", s.blockEspShulkers);
     fprintf(file, "blockesp.stands=%d\n", s.blockEspStands);
     fprintf(file, "blockesp.list=%s\n", s.blockEspList);
+    fprintf(file, "xray.enabled=%d\n", s.xrayEnabled);
+    fprintf(file, "xray.range=%.1f\n", s.xrayRange);
+    fprintf(file, "xray.fill=%.2f\n", s.xrayFill);
+    fprintf(file, "xray.cave=%d\n", s.xrayCave);
+    fprintf(file, "xray.list=%s\n", s.xrayList);
+    fprintf(file, "basefinder.enabled=%d\n", s.baseFinderEnabled);
+    fprintf(file, "basefinder.chunks=%d\n", s.baseFinderChunks);
+    fprintf(file, "basefinder.threshold=%d\n", s.baseFinderThreshold);
+    fprintf(file, "basefinder.loose=%d\n", s.baseFinderLoose);
+    fprintf(file, "basefinder.labels=%d\n", s.baseFinderLabels);
 
     ModuleManager::instance().writeBinds(file);
     fclose(file);

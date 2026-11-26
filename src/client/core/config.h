@@ -78,6 +78,20 @@ struct Settings {
     bool blockEspShulkers = true;        // shulker boxes + ender chests
     bool blockEspStands = true;          // armor stands
 
+    // Structural Raycast Grid (XRay)
+    bool xrayEnabled = false;
+    float xrayRange = 48.0f;
+    float xrayFill = 0.22f;
+    bool xrayCave = false;
+    char xrayList[512] = "diamond_ore,deepslate_diamond_ore,ancient_debris,emerald_ore,deepslate_emerald_ore,gold_ore,deepslate_gold_ore,iron_ore,deepslate_iron_ore,redstone_ore,deepslate_redstone_ore,lapis_ore,deepslate_lapis_ore,copper_ore,deepslate_copper_ore,coal_ore,deepslate_coal_ore,nether_quartz_ore,nether_gold_ore,amethyst_cluster,spawner";
+
+    // Chunk Evidence Scoring (BaseFinder)
+    bool baseFinderEnabled = false;
+    int baseFinderChunks = 8;
+    int baseFinderThreshold = 25;
+    bool baseFinderLoose = false;
+    bool baseFinderLabels = true;
+
     // Coordinate Vector Modifiers (Flight)
     bool flightEnabled = false;
     float flightSpeed = 0.42f;  
