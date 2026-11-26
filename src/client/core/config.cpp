@@ -135,6 +135,16 @@ void loadConfig() {
         else if (is("basefinder.threshold")) s.baseFinderThreshold = atoi(value);
         else if (is("basefinder.loose")) s.baseFinderLoose = readBool(value);
         else if (is("basefinder.labels")) s.baseFinderLabels = readBool(value);
+        else if (is("killaura.enabled")) s.killAuraEnabled = readBool(value);
+        else if (is("killaura.range")) s.killAuraRange = static_cast<float>(atof(value));
+        else if (is("killaura.cps")) s.killAuraCps = static_cast<float>(atof(value));
+        else if (is("killaura.rotate")) s.killAuraRotate = readBool(value);
+        else if (is("killaura.visible")) s.killAuraVisible = readBool(value);
+        else if (is("killaura.swing")) s.killAuraSwing = readBool(value);
+        else if (is("killaura.first")) s.killAuraTargetsFirst = readBool(value);
+        else if (is("killaura.maxtargets")) s.killAuraMaxTargets = atoi(value);
+        else if (is("killaura.sort")) s.killAuraSort = atoi(value);
+        else if (is("rotation.step")) s.rotationStep = static_cast<float>(atof(value));
         else if (is("blockesp.list")) {
             std::string list(value);
             while (!list.empty() && (list.back() == '\n' || list.back() == '\r')) list.pop_back();
@@ -238,6 +248,16 @@ void saveConfig() {
     fprintf(file, "basefinder.threshold=%d\n", s.baseFinderThreshold);
     fprintf(file, "basefinder.loose=%d\n", s.baseFinderLoose);
     fprintf(file, "basefinder.labels=%d\n", s.baseFinderLabels);
+    fprintf(file, "killaura.enabled=%d\n", s.killAuraEnabled);
+    fprintf(file, "killaura.range=%.1f\n", s.killAuraRange);
+    fprintf(file, "killaura.cps=%.1f\n", s.killAuraCps);
+    fprintf(file, "killaura.rotate=%d\n", s.killAuraRotate);
+    fprintf(file, "killaura.visible=%d\n", s.killAuraVisible);
+    fprintf(file, "killaura.swing=%d\n", s.killAuraSwing);
+    fprintf(file, "killaura.first=%d\n", s.killAuraTargetsFirst);
+    fprintf(file, "killaura.maxtargets=%d\n", s.killAuraMaxTargets);
+    fprintf(file, "killaura.sort=%d\n", s.killAuraSort);
+    fprintf(file, "rotation.step=%.2f\n", s.rotationStep);
 
     ModuleManager::instance().writeBinds(file);
     fclose(file);

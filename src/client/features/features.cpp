@@ -3,6 +3,9 @@
 #include "client/features/finder.h"
 #include "client/features/schematic.h"
 #include "client/features/world_modules.h"
+#include "client/features/xray.h"
+#include "client/features/basefinder.h"
+#include "client/features/killaura.h"
 #include "client/modules/module.h"
 
 #include "client/core/config.h"
@@ -797,6 +800,9 @@ void registerModules() {
     m.add<NameProtect>();
     m.add<SchematicVisualizer>();
     m.add<BlockEsp>();
+    m.add<XRay>();
+    m.add<BaseFinder>();
+    m.add<KillAura>();
     m.add<Scaffold>();
     m.add<Flight>();
     m.add<ClickGui>();

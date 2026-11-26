@@ -92,6 +92,18 @@ struct Settings {
     bool baseFinderLoose = false;
     bool baseFinderLabels = true;
 
+    // Melee Automation (KillAura)
+    bool killAuraEnabled = false;
+    float killAuraRange = 3.0f;
+    float killAuraCps = 9.0f;
+    bool killAuraRotate = true;
+    bool killAuraVisible = false;
+    bool killAuraSwing = true;
+    bool killAuraTargetsFirst = true;
+    int killAuraMaxTargets = 1;
+    int killAuraSort = 0;
+    float rotationStep = 0.15f;
+
     // Coordinate Vector Modifiers (Flight)
     bool flightEnabled = false;
     float flightSpeed = 0.42f;  
