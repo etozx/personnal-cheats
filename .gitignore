@@ -1,9 +1,9 @@
 build/
+third_party/
 .tools/
-third_party/imgui/
-third_party/minhook/
-*.log
-*.dll
-*.exe
-.idea/
+.freebuff/
+.cloud-attachments/
 .vs/
+codebase.txt
+dump_*.txt
+*.user
