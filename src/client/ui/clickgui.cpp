@@ -125,10 +125,7 @@ void drawModule(Module& module, float width) {
     const bool on = module.enabled();
     const bool locked = !manager.permitted(module);
     if (hovered) {
-        if (locked) {
-            ImGui::SetTooltip("%s\n%s", module.description(),
-                              module.singlePlayerOnly() ? "Single player only." : manager.lockReason().c_str());
-        } else if (module.description()[0]) {
+        if (module.description()[0]) {
             ImGui::SetTooltip("%s", module.description());
         }
     }
