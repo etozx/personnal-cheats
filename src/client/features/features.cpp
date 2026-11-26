@@ -7,6 +7,7 @@
 #include "client/features/basefinder.h"
 #include "client/features/killaura.h"
 #include "client/features/spearmacro.h"
+#include "client/features/autoarmor.h"
 #include "client/modules/module.h"
 
 #include "client/core/config.h"
@@ -805,6 +806,7 @@ void registerModules() {
     m.add<BaseFinder>();
     m.add<KillAura>();
     m.add<SpearMacro>();
+    m.add<AutoArmor>();
     m.add<Scaffold>();
     m.add<Flight>();
     m.add<ClickGui>();

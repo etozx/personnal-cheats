@@ -149,6 +149,9 @@ void loadConfig() {
         else if (is("spear.range")) s.spearRange = static_cast<float>(atof(value));
         else if (is("spear.restore")) s.spearRestore = readBool(value);
         else if (is("spear.items")) snprintf(s.spearItems, sizeof(s.spearItems), "%s", value);
+        else if (is("autoarmor.enabled")) s.autoArmorEnabled = readBool(value);
+        else if (is("autoarmor.delay")) s.autoArmorDelay = atoi(value);
+        else if (is("autoarmor.onlyempty")) s.autoArmorOnlyEmpty = readBool(value);
         else if (is("blockesp.list")) {
             std::string list(value);
             while (!list.empty() && (list.back() == '\n' || list.back() == '\r')) list.pop_back();
@@ -266,6 +269,9 @@ void saveConfig() {
     fprintf(file, "spear.range=%.1f\n", s.spearRange);
     fprintf(file, "spear.restore=%d\n", s.spearRestore);
     fprintf(file, "spear.items=%s\n", s.spearItems);
+    fprintf(file, "autoarmor.enabled=%d\n", s.autoArmorEnabled);
+    fprintf(file, "autoarmor.delay=%d\n", s.autoArmorDelay);
+    fprintf(file, "autoarmor.onlyempty=%d\n", s.autoArmorOnlyEmpty);
 
     ModuleManager::instance().writeBinds(file);
     fclose(file);

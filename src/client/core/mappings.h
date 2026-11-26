@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 // Minecraft 1.21.11 symbol table.
 //
@@ -275,6 +275,7 @@ inline constexpr ClassSpec kBlockHitResult{{"net/minecraft/class_3965", "fti", "
 inline constexpr FieldSpec kFieldCurrentScreenHandler{{"field_7512", "cn", "currentScreenHandler"}, false};
 inline constexpr FieldSpec kFieldPlayerScreenHandler{{"field_7498", "cm", "playerScreenHandler"}, false};
 inline constexpr FieldSpec kFieldHandlerSlots{{"field_7761", "k", "slots"}, false};
+inline constexpr FieldSpec kScreenHandlerSyncId{{"field_7763", "j", "syncId"}, false};
 inline constexpr FieldSpec kFieldSlotInventory{{"field_7871", "c", "inventory"}, false};
 inline constexpr MethodSpec kSlotGetStack{{"method_7677", "g", "getStack"}, 0, 'O'};
 inline constexpr FieldSpec kFieldCrosshairTarget{{"field_1765", "u", "crosshairTarget"}, false};

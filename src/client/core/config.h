@@ -110,6 +110,11 @@ struct Settings {
     bool spearRestore = true;
     char spearItems[256] = "trident,netherite_sword,diamond_sword,iron_sword,stone_sword,wooden_sword,golden_sword";
 
+    // Armour Equipping (AutoArmor)
+    bool autoArmorEnabled = false;
+    int autoArmorDelay = 4;
+    bool autoArmorOnlyEmpty = false;
+
     // Coordinate Vector Modifiers (Flight)
     bool flightEnabled = false;
     float flightSpeed = 0.42f;  
