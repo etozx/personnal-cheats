@@ -1,0 +1,99 @@
+﻿#pragma once
+
+namespace vp::client {
+
+// Global persistence structure mapped to %LOCALAPPDATA%\Vesper\config.ini.
+struct Settings {
+    // Visual Tracking Matrix
+    bool espEnabled = true;
+    bool espPlayers = true;
+    bool espItems = false;
+    bool espBoxes = true;
+    bool espTracers = true;
+    bool espHealth = true;
+    bool espNames = true;
+    bool espDistance = true;
+    bool espThroughWalls = true;
+    float espMaxDistance = 128.0f;
+    float espBoxWidth = 1.0f;
+
+    // Viewport Uncoupling Utility
+    bool freecamEnabled = false;
+    float freecamSpeed = 1.0f;
+    bool freecamScrollSpeed = true;
+
+    // Automated Core Logic
+    bool autoTotemEnabled = true;
+    int autoTotemDelay = 3;
+    float autoTotemHealth = 20.0f;
+
+    // Spatial Node Analysis (Finder Array)
+    bool finderEnabled = true;
+    float finderMaxDistance = 96.0f;
+    bool finderBeams = true;
+    bool finderDropped = true;     
+    bool finderContainers = true;  
+    bool finderFrames = true;      
+    bool finderStands = true;      
+    bool finderBoxes = true;
+    bool finderTracers = true;
+    bool finderStorage = true;     
+    bool finderPanel = true;       
+    char finderFilter[256] = "diamond,netherite,elytra,totem,shulker_box,enchanted_golden_apple";
+
+    // Alternative Structural Elements
+    bool nameHiderEnabled = false;
+    bool nameHiderOwnName = true;
+
+    // Cycle Loop Simulation
+    bool afkEnabled = false;
+    int afkSwingInterval = 40;
+    bool afkJump = false;
+    bool afkJitter = true;
+    bool afkForward = false;
+
+    // Player Interaction Utilities
+    bool autoToolEnabled = false;
+    bool autoToolSwitchBack = true;
+    int autoToolDelay = 0;          
+    bool fastPlaceEnabled = false;
+    int fastPlaceInterval = 1;      
+    bool scaffoldEnabled = false;
+    bool scaffoldSwing = true;
+
+    // Graphical Render Vectors
+    bool schematicEnabled = false;
+
+    // Structural Raycast Grid (Block ESP)
+    bool blockEspEnabled = true;   // stays on; "Auto search storage" is the opt-in
+    float blockEspRange = 32.0f;
+    float blockEspFill = 0.18f;
+    bool blockEspTracers = false;
+    bool blockEspLabels = true;
+    char blockEspList[256] = "diamond_ore,deepslate_diamond_ore,ancient_debris,spawner";
+    bool blockEspStorage = false;        // auto search storage (off until turned on)
+    int blockEspStorageChunks = 12;      // radius in chunks, up to your render distance
+    bool blockEspChests = true;          // chests, trapped chests, barrels
+    bool blockEspHoppers = true;
+    bool blockEspShulkers = true;        // shulker boxes + ender chests
+    bool blockEspStands = true;          // armor stands
+
+    // Coordinate Vector Modifiers (Flight)
+    bool flightEnabled = false;
+    float flightSpeed = 0.42f;  
+
+    // Graphical Interface Rendering Geometry
+    bool menuVisible = false;
+    bool profilerVisible = false;
+    bool classicMenu = false;
+    float menuScale = 1.0f;  
+    int accentIndex = 0;
+};
+
+Settings& settings();
+
+void loadConfig();
+void saveConfig();
+
+} // namespace vp::client
+

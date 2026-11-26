@@ -1,0 +1,9 @@
+build/
+.tools/
+third_party/imgui/
+third_party/minhook/
+*.log
+*.dll
+*.exe
+.idea/
+.vs/

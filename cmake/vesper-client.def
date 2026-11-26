@@ -1,0 +1,5 @@
+EXPORTS
+    JNI_OnLoad
+    JNI_OnUnload
+    Agent_OnAttach
+    Agent_OnUnload
