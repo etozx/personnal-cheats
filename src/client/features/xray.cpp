@@ -273,7 +273,7 @@ void XRay::drawSettings() {
     if (!status_.empty()) ImGui::TextDisabled("%s", status_.c_str());
 }
 
-} // namespace vp::features
+
 void XRay::onTick(JNIEnv* env) {
     if (!env || !resolveIds(env)) return;
     const client::Settings& s = client::settings();
@@ -438,3 +438,5 @@ void XRay::tickScan(JNIEnv* env, jobject world) {
         VP_JNI_POP(env, nullptr);
     }
 }
+
+} // namespace vp::features
