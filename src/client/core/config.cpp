@@ -145,6 +145,10 @@ void loadConfig() {
         else if (is("killaura.maxtargets")) s.killAuraMaxTargets = atoi(value);
         else if (is("killaura.sort")) s.killAuraSort = atoi(value);
         else if (is("rotation.step")) s.rotationStep = static_cast<float>(atof(value));
+        else if (is("spear.enabled")) s.spearEnabled = readBool(value);
+        else if (is("spear.range")) s.spearRange = static_cast<float>(atof(value));
+        else if (is("spear.restore")) s.spearRestore = readBool(value);
+        else if (is("spear.items")) snprintf(s.spearItems, sizeof(s.spearItems), "%s", value);
         else if (is("blockesp.list")) {
             std::string list(value);
             while (!list.empty() && (list.back() == '\n' || list.back() == '\r')) list.pop_back();
@@ -258,6 +262,10 @@ void saveConfig() {
     fprintf(file, "killaura.maxtargets=%d\n", s.killAuraMaxTargets);
     fprintf(file, "killaura.sort=%d\n", s.killAuraSort);
     fprintf(file, "rotation.step=%.2f\n", s.rotationStep);
+    fprintf(file, "spear.enabled=%d\n", s.spearEnabled);
+    fprintf(file, "spear.range=%.1f\n", s.spearRange);
+    fprintf(file, "spear.restore=%d\n", s.spearRestore);
+    fprintf(file, "spear.items=%s\n", s.spearItems);
 
     ModuleManager::instance().writeBinds(file);
     fclose(file);

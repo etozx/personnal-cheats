@@ -6,6 +6,7 @@
 #include "client/features/xray.h"
 #include "client/features/basefinder.h"
 #include "client/features/killaura.h"
+#include "client/features/spearmacro.h"
 #include "client/modules/module.h"
 
 #include "client/core/config.h"
@@ -803,6 +804,7 @@ void registerModules() {
     m.add<XRay>();
     m.add<BaseFinder>();
     m.add<KillAura>();
+    m.add<SpearMacro>();
     m.add<Scaffold>();
     m.add<Flight>();
     m.add<ClickGui>();

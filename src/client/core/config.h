@@ -104,6 +104,12 @@ struct Settings {
     int killAuraSort = 0;
     float rotationStep = 0.15f;
 
+    // Weapon Slot Holding (SpearMacro)
+    bool spearEnabled = false;
+    float spearRange = 4.0f;
+    bool spearRestore = true;
+    char spearItems[256] = "trident,netherite_sword,diamond_sword,iron_sword,stone_sword,wooden_sword,golden_sword";
+
     // Coordinate Vector Modifiers (Flight)
     bool flightEnabled = false;
     float flightSpeed = 0.42f;  
