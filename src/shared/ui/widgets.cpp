@@ -330,18 +330,25 @@ bool AccentButton(const char* id, const char* label, ImVec2 size, ImU32 from, Im
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     theme::drawShadow(drawList, min, max, rounding, theme::alpha(from, 0.55f), 10.0f + state.hover * 14.0f, 9);
 
-    vp::theme::gradientRect(drawList, min, max, from, from, rounding);
+    vp::theme::gradientRect(drawList, min, max, from, to, rounding);
 
-    // Slow moving sheen so the button always feels alive.
-    const float time = static_cast<float>((float)ImGui::GetTime());
+    // Slow sheen, brighter on hover so the button responds before the click.
+    const float time = static_cast<float>(ImGui::GetTime());
     const float sweep = std::fmod(time * 0.32f, 1.6f) - 0.3f;
     const float bandX = min.x + (max.x - min.x) * sweep;
+    const float band = size.x * (0.28f + 0.10f * state.hover);
     drawList->PushClipRect(min, max, true);
-    vp::theme::gradientRect(drawList, ImVec2(bandX, min.y), ImVec2(bandX + size.x * 0.35f, max.y), theme::alpha(IM_COL32_WHITE, 0.0f), theme::alpha(IM_COL32_WHITE, 0.0f), 0.0f);
+    vp::theme::gradientRect(drawList, ImVec2(bandX, min.y), ImVec2(bandX + band, max.y),
+                            theme::alpha(IM_COL32_WHITE, 0.0f),
+                            theme::alpha(IM_COL32_WHITE, 0.10f + 0.12f * state.hover), 0.0f);
     drawList->PopClipRect();
 
+    // Top inner highlight so the face reads as raised.
+    drawList->AddRectFilled(min, ImVec2(max.x, min.y + 1.0f), theme::alpha(IM_COL32_WHITE, 0.16f), rounding,
+                            ImDrawFlags_RoundCornersTop);
+
     drawRipples(drawList, uid, min, max, rounding);
-    drawList->AddRect(min, max, theme::alpha(IM_COL32_WHITE, 0.10f + 0.18f * state.hover), rounding);
+    drawList->AddRect(min, max, theme::alpha(IM_COL32_WHITE, 0.12f + 0.22f * state.hover), rounding);
 
     ImGui::PushFont(fonts().bold);
     centeredText(drawList, fonts().bold, 17.0f, center, IM_COL32(252, 250, 255, 255), label);
