@@ -573,9 +573,99 @@ void BlockEsp::tickOres(JNIEnv* env, jobject world) {
     }
 }
 
+namespace {
+const char* categoryOf(const std::string& id) {
+    if (id.find("spawner") != std::string::npos) return "spawner";
+    if (id.find("ancient_debris") != std::string::npos || id.find("netherite") != std::string::npos) return "valuable";
+    if (id.find("shulker") != std::string::npos || id.find("chest") != std::string::npos || id.find("barrel") != std::string::npos || id.find("hopper") != std::string::npos) return "storage";
+    if (id.find("dropper") != std::string::npos || id.find("dispenser") != std::string::npos || id.find("observer") != std::string::npos || id.find("piston") != std::string::npos || id.find("redstone") != std::string::npos) return "redstone";
+    if (id.find("ore") != std::string::npos || id.find("debris") != std::string::npos) return "ore";
+    return "block";
+}
+void drawTag(ImDrawList* drawList, ImVec2 anchor, ImU32 color, const char* text) {
+    ImFont* font = fonts().medium ? fonts().medium : ImGui::GetFont();
+    const ImVec2 size = font->CalcTextSizeA(13.0f, FLT_MAX, 0.0f, text);
+    const ImVec2 min(anchor.x - size.x * 0.5f - 10.0f, anchor.y);
+    const ImVec2 max(anchor.x + size.x * 0.5f + 10.0f, anchor.y + 22.0f);
+    drawList->AddRectFilled(min, max, theme::alpha(theme::kPanel, 0.94f), 8.0f);
+    drawList->AddRect(min, max, theme::alpha(color, 0.85f), 8.0f);
+    drawList->AddRectFilled(ImVec2(min.x, min.y), ImVec2(min.x + 4.0f, max.y), color, 8.0f);
+    drawList->AddText(font, 13.0f, ImVec2(min.x + 12.0f, min.y + (22.0f - size.y) * 0.5f), theme::kText, text);
+}
+} // namespace
+
+void BlockEsp::inspectCrosshair(ImDrawList* drawList, ImVec2 display) {
+    const ImVec2 origin(display.x * 0.5f, display.y * 0.5f + 26.0f);
+    auto fail = [&](const char* msg) { drawTag(drawList, origin, theme::kAccent, msg); };
+    JNIEnv* env = java().threadEnv(false);
+    if (!env || !g.ok || !g.getBlock || !g.blockRegistry || !g.identifier) { fail("crosshair unread"); return; }
+    static bool ready = false;
+    static int cooldown = 0;
+    static jfieldID crosshair = nullptr;
+    static jmethodID getType = nullptr, getPos = nullptr, getState = nullptr, getId = nullptr, toString = nullptr;
+    static jmethodID vx = nullptr, vy = nullptr, vz = nullptr;
+    static jobject blockType = nullptr;
+    if (!ready) {
+        if (cooldown > 0) { --cooldown; fail("crosshair unread"); return; }
+        JavaVm& j = java();
+        const Game::Ids& ids = game().ids();
+        crosshair = ids.mcClass ? j.field(ids.mcClass, kFieldCrosshairTarget) : nullptr;
+        getType = j.method(j.findClass(kHitResult), kHitResultGetType);
+        getPos = j.method(j.findClass(kBlockHitResult), kBlockHitGetPos);
+        getState = j.method(j.findClass(kBlockView), kGetBlockState);
+        getId = j.method(j.findClass(kRegistry), kRegistryGetId);
+        jclass vec = j.findClass(kVec3i);
+        vx = j.method(vec, kVec3iGetX); vy = j.method(vec, kVec3iGetY); vz = j.method(vec, kVec3iGetZ);
+        toString = env->GetMethodID(g.identifier, "toString", "()Ljava/lang/String;");
+        env->ExceptionClear();
+        jclass typeClass = j.findClass(kHitResultType);
+        jfieldID field = typeClass ? j.field(typeClass, kHitTypeBlock) : nullptr;
+        jobject local = field ? env->GetStaticObjectField(typeClass, field) : nullptr;
+        env->ExceptionClear();
+        if (local) { blockType = env->NewGlobalRef(local); env->DeleteLocalRef(local); }
+        ready = crosshair && getType && getPos && getState && getId && toString && vx && vy && vz && blockType;
+        if (!ready) { cooldown = 80; fail("crosshair unread"); return; }
+    }
+    jobject mc = game().mcObject();
+    if (!mc) return;
+    VP_JNI_PUSH(env, 24);
+    jobject hit = env->GetObjectField(mc, crosshair);
+    if (env->ExceptionCheck() || !hit) { env->ExceptionClear(); VP_JNI_POP(env, nullptr); fail("crosshair: nothing"); return; }
+    jobject type = env->CallObjectMethod(hit, getType);
+    if (env->ExceptionCheck() || !type || !env->IsSameObject(type, blockType)) { env->ExceptionClear(); VP_JNI_POP(env, nullptr); fail("crosshair: not a block"); return; }
+    jobject pos = env->CallObjectMethod(hit, getPos);
+    jobject world = game().currentWorld(env);
+    jobject state = pos && world && !env->ExceptionCheck() ? env->CallObjectMethod(world, getState, pos) : nullptr;
+    jobject block = state && !env->ExceptionCheck() ? env->CallObjectMethod(state, g.getBlock) : nullptr;
+    jobject ident = block && !env->ExceptionCheck() ? env->CallObjectMethod(g.blockRegistry, getId, block) : nullptr;
+    jstring text = ident && !env->ExceptionCheck() ? static_cast<jstring>(env->CallObjectMethod(ident, toString)) : nullptr;
+    if (env->ExceptionCheck()) { env->ExceptionClear(); text = nullptr; }
+    std::string id = "unknown";
+    if (text) { const char* utf = env->GetStringUTFChars(text, nullptr); if (utf) { id = utf; env->ReleaseStringUTFChars(text, utf); } }
+    const int x = pos ? env->CallIntMethod(pos, vx) : 0;
+    const int y = pos ? env->CallIntMethod(pos, vy) : 0;
+    const int z = pos ? env->CallIntMethod(pos, vz) : 0;
+    bool tracked = false;
+    if (block) { for (const Target& target : targets_) { if (target.block && env->IsSameObject(block, target.block)) { tracked = true; break; } } }
+    VP_JNI_POP(env, nullptr);
+    std::string pretty = id;
+    const size_t colon = pretty.find(':');
+    if (colon != std::string::npos) pretty = pretty.substr(colon + 1);
+    for (char& ch : pretty) if (ch == '_') ch = ' ';
+    const CameraState& cam = game().snapshot().camera;
+    const double dx = x + 0.5 - cam.x, dy = y + 0.5 - cam.y, dz = z + 0.5 - cam.z;
+    const double dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+    char top[160]; char bot[192];
+    snprintf(top, sizeof(top), "looking at  %s", pretty.c_str());
+    snprintf(bot, sizeof(bot), "%s  |  %s  |  %.1fm  |  %d %d %d", categoryOf(id), tracked ? "tracked" : "not listed", dist, x, y, z);
+    drawTag(drawList, origin, colorFor(id), top);
+    drawTag(drawList, ImVec2(origin.x, origin.y + 26.0f), colorFor(id), bot);
+}
+
 void BlockEsp::onRender3D(ImDrawList* drawList, ImVec2 display) {
     const client::Settings& s = client::settings();
     const CameraState& camera = game().snapshot().camera;
+    inspectCrosshair(drawList, display);
 
     // Nearest first, so labels go to the closest blocks.
     struct Drawn {
@@ -609,13 +699,18 @@ void BlockEsp::onRender3D(ImDrawList* drawList, ImVec2 display) {
                 drawList->AddLine(ImVec2(display.x * 0.5f, display.y * 0.5f), end, theme::alpha(color, 0.55f), 1.2f);
             }
         }
-        if (s.blockEspLabels && labels < 12) {
+        if (s.blockEspLabels && labels < 28) {
             ImVec2 anchor{};
             float depth = 0.0f;
             if (worldToScreen(Vec3{n.x + 0.5, n.y + 1.4, n.z + 0.5}, anchor, depth)) {
                 char text[160];
-                snprintf(text, sizeof(text), "%s  %d %d %d  %.0fm", target.label.c_str(), n.x, n.y, n.z,
-                         drawn.distance);
+                int cluster = 0;
+                for (const Node& other : found_) {
+                    if (other.target != n.target) continue;
+                    const int ddx = other.x - n.x, ddy = other.y - n.y, ddz = other.z - n.z;
+                    if (ddx * ddx + ddy * ddy + ddz * ddz <= 36) ++cluster;
+                }
+                snprintf(text, sizeof(text), "%s  [%s]  x%d  %.0fm", target.label.c_str(), categoryOf(target.id), cluster, drawn.distance);
                 ImFont* font = fonts().medium ? fonts().medium : ImGui::GetFont();
                 const ImVec2 size = font->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, text);
                 const ImVec2 min(anchor.x - size.x * 0.5f - 8.0f, anchor.y - 9.0f);

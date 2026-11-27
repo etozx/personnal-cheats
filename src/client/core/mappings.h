@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 // Minecraft 1.21.11 symbol table.
 //
@@ -105,6 +105,7 @@ inline constexpr MethodSpec kSetYaw{{"method_36456", "v", "setYaw"}, 1, 'V'};
 inline constexpr MethodSpec kSetPitch{{"method_36457", "w", "setPitch"}, 1, 'V'};
 // Ticks the entity has existed; advances exactly once per client tick.
 inline constexpr FieldSpec kEntityAge{{"field_6012", "at", "age"}, false};
+inline constexpr MethodSpec kEntitySetPosition{{"method_5814", "a", "setPosition"}, 3, 'V'};
 inline constexpr MethodSpec kSquaredDistanceTo{{"method_5858", "g", "squaredDistanceTo"}, 1, 'D'};
 
 // ------------------------------------------------------------ living entity

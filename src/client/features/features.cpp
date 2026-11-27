@@ -318,21 +318,35 @@ void updateFreecam(JNIEnv* env) {
     if (!env) {
         return;
     }
-    jobject cameraObject = game().currentCamera(env);
-    if (!cameraObject) {
-        return;
+    // Detached camera entity: vanilla Camera.update() follows it, so nothing
+    // fights the game's own camera maths and no breakpoint is needed.
+    static jobject camEntity = nullptr;
+    static jmethodID setPos = nullptr, setYaw = nullptr, setPitch = nullptr;
+    static jfieldID fCameraEntity = nullptr;
+    if (!camEntity) {
+        JavaVm& j = java();
+        const Game::Ids& gids = game().ids();
+        jclass standClass = j.findClass(kArmorStandEntity);
+        fCameraEntity = gids.mcClass ? j.field(gids.mcClass, kFieldCameraEntity) : nullptr;
+        setPos = j.method(gids.entityClass, kEntitySetPosition);
+        setYaw = gids.setYaw; setPitch = gids.setPitch;
+        jmethodID ctor = standClass ? env->GetMethodID(standClass, "<init", "(Lnet/minecraft/class_1937;DDD)V") : nullptr;
+        env->ExceptionClear();
+        jobject world = game().currentWorld(env);
+        if (standClass && ctor && world) {
+            jobject local = env->NewObject(standClass, ctor, world, g_freePosition.x, g_freePosition.y, g_freePosition.z);
+            if (env->ExceptionCheck()) { env->ExceptionClear(); local = nullptr; }
+            if (local) { camEntity = env->NewGlobalRef(local); env->DeleteLocalRef(local); }
+        }
+        if (world) env->DeleteLocalRef(world);
     }
-    const Game::Ids& ids = game().ids();
-    env->CallVoidMethod(cameraObject, ids.cameraSetPos, g_freePosition.x, g_freePosition.y, g_freePosition.z);
-    java().check("Camera.setPos");
-    env->CallVoidMethod(cameraObject, ids.cameraSetRotation, g_freeYaw, g_freePitch);
-    java().check("Camera.setRotation");
-    if (ids.fCameraYaw) env->SetFloatField(cameraObject, ids.fCameraYaw, g_freeYaw);
-    if (ids.fCameraPitch) env->SetFloatField(cameraObject, ids.fCameraPitch, g_freePitch);
-    if (ids.fCameraReady) {
-        env->SetBooleanField(cameraObject, ids.fCameraReady, JNI_TRUE);
-    }
-    env->DeleteLocalRef(cameraObject);
+    if (!camEntity || !fCameraEntity || !setPos) return;
+    env->CallVoidMethod(camEntity, setPos, g_freePosition.x, g_freePosition.y, g_freePosition.z);
+    env->CallVoidMethod(camEntity, setYaw, g_freeYaw);
+    env->CallVoidMethod(camEntity, setPitch, g_freePitch);
+    env->ExceptionClear();
+    jobject mcObj = game().mcObject();
+    if (mcObj) env->SetObjectField(mcObj, fCameraEntity, camEntity);
 
     // Keep the ESP projection in sync with the detached camera this frame.
     snapshot.camera.x = g_freePosition.x;

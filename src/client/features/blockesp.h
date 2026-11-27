@@ -89,6 +89,7 @@ private:
     };
     void releaseSweep(JNIEnv* env);
     void tickOres(JNIEnv* env, jobject world);
+    void inspectCrosshair(ImDrawList* drawList, ImVec2 display);
 
     int lo_[3] = {0, 0, 0};
     int hi_[3] = {0, 0, 0};
