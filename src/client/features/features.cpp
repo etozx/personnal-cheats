@@ -274,10 +274,9 @@ void updateFreecam(JNIEnv* env) {
         return;
     }
 
-    if (!hook.cameraControlAvailable()) {
-        hook.setBlockCameraUpdate(false);
-        return;
-    }
+    // Camera breakpoint is an optimisation, not a requirement. If JVMTI refused
+    // ForceEarlyReturnVoid the pose is re-asserted every frame: one frame of drift
+    // while flying, instead of the module doing nothing at all.
 
     const CameraState& camera = snapshot.camera;
     if (!g_freePositionValid) {
@@ -287,7 +286,7 @@ void updateFreecam(JNIEnv* env) {
         g_freePositionValid = true;
     }
 
-    hook.setBlockCameraUpdate(true);
+    hook.setBlockCameraUpdate(hook.cameraControlAvailable());
 
     const float delta = ImGui::GetIO().DeltaTime > 0.0f ? ImGui::GetIO().DeltaTime : 1.0f / 60.0f;
     const double speed = 9.5 * static_cast<double>(settings.freecamSpeed) * delta;
@@ -328,6 +327,8 @@ void updateFreecam(JNIEnv* env) {
     java().check("Camera.setPos");
     env->CallVoidMethod(cameraObject, ids.cameraSetRotation, g_freeYaw, g_freePitch);
     java().check("Camera.setRotation");
+    if (ids.fCameraYaw) env->SetFloatField(cameraObject, ids.fCameraYaw, g_freeYaw);
+    if (ids.fCameraPitch) env->SetFloatField(cameraObject, ids.fCameraPitch, g_freePitch);
     if (ids.fCameraReady) {
         env->SetBooleanField(cameraObject, ids.fCameraReady, JNI_TRUE);
     }
@@ -1062,7 +1063,8 @@ Status status() {
     result.tickHook = TickHook::instance().active();
     result.cameraOverride = TickHook::instance().cameraControlAvailable();
     result.depthSampler = g_depthReady && g_depth.valid();
-    result.freecamActive = client::settings().freecamEnabled && TickHook::instance().cameraControlAvailable();
+    result.freecamActive = client::settings().freecamEnabled && game().snapshot().inWorld;
+    result.cameraOverride = TickHook::instance().cameraControlAvailable();
     result.players = static_cast<int>(game().snapshot().players.size());
     result.items = static_cast<int>(game().snapshot().items.size());
     result.tps = TickHook::instance().ticksPerSecond();

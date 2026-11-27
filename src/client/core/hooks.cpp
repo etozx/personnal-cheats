@@ -157,7 +157,7 @@ BOOL WINAPI Overlay::hookedSwapBuffers(HDC deviceContext) {
 LRESULT CALLBACK Overlay::hookedWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     Overlay& overlay = Overlay::instance();
 
-    if (message == WM_KEYDOWN && wParam == VK_NEXT) {  // Page Down opens the menu
+    if (message == WM_KEYDOWN && wParam == VK_PRIOR) {  // Page Up opens the menu
         overlay.toggleMenu();
         return 0;
     }
