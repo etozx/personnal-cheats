@@ -423,7 +423,12 @@ constexpr ImU32 kBorder = IM_COL32(255, 255, 255, 20);
 constexpr ImU32 kBorderStrong = IM_COL32(255, 255, 255, 34);
 
 void flatCard(ImDrawList* dl, ImVec2 min, ImVec2 max, float rounding, bool hovered) {
+    dl->AddRectFilled(ImVec2(min.x - 1.0f, min.y + 2.0f), ImVec2(max.x + 1.0f, max.y + 3.0f),
+                      alpha(IM_COL32(0, 0, 0, 255), 0.28f), rounding + 1.5f);
     dl->AddRectFilled(min, max, hovered ? kSurfaceHover : kSurface, rounding);
+    dl->AddRectFilled(min, ImVec2(max.x, min.y + 1.0f),
+                      alpha(IM_COL32(255, 255, 255, 255), hovered ? 0.11f : 0.06f), rounding,
+                      ImDrawFlags_RoundCornersTop);
     dl->AddRect(min, max, hovered ? kBorderStrong : kBorder, rounding, 0, 1.0f);
 }
 
@@ -503,6 +508,10 @@ void stagePill(ImDrawList* dl, ImVec2 pos, const char* label, bool done, bool ac
     const ImVec2 max(pos.x + width, pos.y + 24.0f);
     const float pulse = active ? 0.55f + 0.45f * std::sin(time * 5.0f) : 1.0f;
 
+    if (done || active) {
+        dl->AddRectFilled(ImVec2(min.x - 2.0f, min.y - 1.0f), ImVec2(max.x + 2.0f, max.y + 2.0f),
+                          alpha(done ? kAccentMint : kAccentAlt, 0.10f * pulse), 14.0f);
+    }
     if (done) {
         dl->AddRectFilled(min, max, alpha(kAccentMint, 0.14f), 12.0f);
         dl->AddRect(min, max, alpha(kAccentMint, 0.42f), 12.0f);
