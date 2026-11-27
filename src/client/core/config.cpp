@@ -152,6 +152,20 @@ void loadConfig() {
         else if (is("autoarmor.enabled")) s.autoArmorEnabled = readBool(value);
         else if (is("autoarmor.delay")) s.autoArmorDelay = atoi(value);
         else if (is("autoarmor.onlyempty")) s.autoArmorOnlyEmpty = readBool(value);
+        else if (is("lightfinder.enabled")) s.lightFinderEnabled = readBool(value);
+        else if (is("lightfinder.chunks")) s.lightFinderChunks = atoi(value);
+        else if (is("lightfinder.maxy")) s.lightFinderMaxY = atoi(value);
+        else if (is("lightfinder.lavagap")) s.lightFinderLavaGap = atoi(value);
+        else if (is("lightfinder.labels")) s.lightFinderLabels = readBool(value);
+        else if (is("spawnerfinder.enabled")) s.spawnerFinderEnabled = readBool(value);
+        else if (is("spawnerfinder.chunks")) s.spawnerFinderChunks = atoi(value);
+        else if (is("amethystfinder.enabled")) s.amethystFinderEnabled = readBool(value);
+        else if (is("amethystfinder.chunks")) s.amethystFinderChunks = atoi(value);
+        else if (is("signfinder.enabled")) s.signFinderEnabled = readBool(value);
+        else if (is("signfinder.chunks")) s.signFinderChunks = atoi(value);
+        else if (is("signfinder.maxy")) s.signFinderMaxY = atoi(value);
+        else if (is("trackerfinder.enabled")) s.trackerFinderEnabled = readBool(value);
+        else if (is("trackerfinder.chunks")) s.trackerFinderChunks = atoi(value);
         else if (is("blockesp.list")) {
             std::string list(value);
             while (!list.empty() && (list.back() == '\n' || list.back() == '\r')) list.pop_back();
@@ -272,6 +286,20 @@ void saveConfig() {
     fprintf(file, "autoarmor.enabled=%d\n", s.autoArmorEnabled);
     fprintf(file, "autoarmor.delay=%d\n", s.autoArmorDelay);
     fprintf(file, "autoarmor.onlyempty=%d\n", s.autoArmorOnlyEmpty);
+    fprintf(file, "lightfinder.enabled=%d\n", s.lightFinderEnabled);
+    fprintf(file, "lightfinder.chunks=%d\n", s.lightFinderChunks);
+    fprintf(file, "lightfinder.maxy=%d\n", s.lightFinderMaxY);
+    fprintf(file, "lightfinder.lavagap=%d\n", s.lightFinderLavaGap);
+    fprintf(file, "lightfinder.labels=%d\n", s.lightFinderLabels);
+    fprintf(file, "spawnerfinder.enabled=%d\n", s.spawnerFinderEnabled);
+    fprintf(file, "spawnerfinder.chunks=%d\n", s.spawnerFinderChunks);
+    fprintf(file, "amethystfinder.enabled=%d\n", s.amethystFinderEnabled);
+    fprintf(file, "amethystfinder.chunks=%d\n", s.amethystFinderChunks);
+    fprintf(file, "signfinder.enabled=%d\n", s.signFinderEnabled);
+    fprintf(file, "signfinder.chunks=%d\n", s.signFinderChunks);
+    fprintf(file, "signfinder.maxy=%d\n", s.signFinderMaxY);
+    fprintf(file, "trackerfinder.enabled=%d\n", s.trackerFinderEnabled);
+    fprintf(file, "trackerfinder.chunks=%d\n", s.trackerFinderChunks);
 
     ModuleManager::instance().writeBinds(file);
     fclose(file);

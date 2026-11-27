@@ -115,6 +115,22 @@ struct Settings {
     int autoArmorDelay = 4;
     bool autoArmorOnlyEmpty = false;
 
+    // Underground Evidence Detectors
+    bool lightFinderEnabled = false;
+    int lightFinderChunks = 6;
+    int lightFinderMaxY = 55;
+    int lightFinderLavaGap = 3;
+    bool lightFinderLabels = true;
+    bool spawnerFinderEnabled = false;
+    int spawnerFinderChunks = 8;
+    bool amethystFinderEnabled = false;
+    int amethystFinderChunks = 6;
+    bool signFinderEnabled = false;
+    int signFinderChunks = 8;
+    int signFinderMaxY = 70;
+    bool trackerFinderEnabled = false;
+    int trackerFinderChunks = 10;
+
     // Coordinate Vector Modifiers (Flight)
     bool flightEnabled = false;
     float flightSpeed = 0.42f;  

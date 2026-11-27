@@ -8,6 +8,7 @@
 #include "client/features/killaura.h"
 #include "client/features/spearmacro.h"
 #include "client/features/autoarmor.h"
+#include "client/features/lightfinder.h"
 #include "client/modules/module.h"
 
 #include "client/core/config.h"
@@ -795,7 +796,6 @@ void registerModules() {
     m.add<AutoTotem>();
     m.add<AutoTool>();
     m.add<FastPlace>();
-    m.add<AntiAfk>();
     m.add<Esp>();
     m.add<ItemFinder>();
     m.add<Freecam>();
@@ -807,6 +807,7 @@ void registerModules() {
     m.add<KillAura>();
     m.add<SpearMacro>();
     m.add<AutoArmor>();
+    m.add<LightFinder>();
     m.add<Scaffold>();
     m.add<Flight>();
     m.add<ClickGui>();
