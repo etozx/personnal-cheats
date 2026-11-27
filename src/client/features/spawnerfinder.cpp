@@ -16,71 +16,70 @@ namespace {
 
 using namespace vp::mc;
 
-constexpr int kBlocksPerTick = 3072;
-constexpr size_t kMaxNodes = 4000;
-constexpr int kMaxChunks = 512;
-
-struct Light {
-    const char* id;
-    int weight;
-};
-
-// Light-emitting blocks only. Glow lichen is excluded on purpose.
-static const Light kLights[] = {
-    {"spawner", 10}, {"trial_spawner", 9}, {"vault", 8},
-};
+constexpr size_t kMaxNodes = 2048;
+constexpr int kChunksPerTick = 8;
 
 struct Ids {
-    jmethodID tryParse = nullptr;
+    jmethodID isChunkLoaded = nullptr;
+    jmethodID getChunk = nullptr;
+    jmethodID getBlockEntities = nullptr;
+    jmethodID mapValues = nullptr;
+    jmethodID iterableIterator = nullptr;
+    jmethodID iterHasNext = nullptr;
+    jmethodID iterNext = nullptr;
+    jmethodID bePos = nullptr;
+    jmethodID vx = nullptr;
+    jmethodID vy = nullptr;
+    jmethodID vz = nullptr;
+    jmethodID blockPosOfFloored = nullptr;
+    jmethodID getBlockState = nullptr;
+    jmethodID getBlock = nullptr;
     jclass identifier = nullptr;
+    jmethodID tryParse = nullptr;
     jmethodID containsId = nullptr;
     jmethodID registryGet = nullptr;
     jobject blockRegistry = nullptr;
-    jmethodID isChunkLoaded = nullptr;
-    jmethodID getChunk = nullptr;
-    jmethodID getBottomY = nullptr;
-    jmethodID getTopY = nullptr;
-    jmethodID getSection = nullptr;
-    jmethodID sectionIsEmpty = nullptr;
-    jmethodID sectionGetState = nullptr;
-    jmethodID getBlock = nullptr;
     bool ok = false;
 };
 Ids g;
 
-uint32_t colorFor(const std::string& id) {
-    if (id.find("soul") != std::string::npos) return IM_COL32(90, 200, 220, 255);
-    if (id.find("froglight") != std::string::npos) return IM_COL32(200, 240, 180, 255);
-    if (id.find("redstone") != std::string::npos) return IM_COL32(240, 80, 80, 255);
-    if (id.find("glowstone") != std::string::npos) return IM_COL32(250, 220, 130, 255);
-    if (id.find("sea_lantern") != std::string::npos) return IM_COL32(200, 240, 240, 255);
-    return IM_COL32(255, 190, 90, 255);
-}
+jclass blockPosClass_ = nullptr;
 
 } // namespace
 
 SpawnerFinder::SpawnerFinder()
-    : Module("SpawnerFinder", "Spawner piles underground", client::Category::World,
+    : Module("SpawnerFinder", "Spawner piles through walls", client::Category::World,
              &client::settings().spawnerFinderEnabled) {}
 
 bool SpawnerFinder::resolveIds(JNIEnv* env) {
     if (g.ok) return true;
     JavaVm& j = java();
-    g.identifier = j.findClass(kIdentifier);
-    g.tryParse = j.method(g.identifier, kIdentifierTryParse);
-    jclass registry = j.findClass(kRegistry);
-    g.containsId = j.method(registry, kRegistryContainsId);
-    g.registryGet = j.method(registry, kRegistryGet);
     g.isChunkLoaded = j.method(j.findClass(kWorldView), kWorldIsChunkLoaded);
-    g.getChunk = j.method(j.findClass(kWorld), kWorldGetChunk);
-    jclass heightView = j.findClass(kHeightLimitView);
-    g.getBottomY = j.method(heightView, kGetBottomY);
-    g.getTopY = j.method(heightView, kGetTopYInclusive);
-    g.getSection = j.method(j.findClass(kChunk), kChunkGetSection);
-    jclass section = j.findClass(kChunkSection);
-    g.sectionIsEmpty = j.method(section, kSectionIsEmpty);
-    g.sectionGetState = j.method(section, kSectionGetBlockState);
+    jclass world = j.findClass(kWorld);
+    g.getChunk = world ? j.method(world, kWorldGetChunk) : nullptr;
+    g.getBlockState = world ? j.method(world, kGetBlockState) : nullptr;
+    g.getBlockEntities = j.method(j.findClass(kWorldChunk), kChunkGetBlockEntities);
+    jclass map = j.findClass(kJavaMap);
+    g.mapValues = map ? j.method(map, kMapValues) : nullptr;
+    jclass iterable = j.findClass(kJavaIterable);
+    g.iterableIterator = iterable ? j.method(iterable, kIterableIterator) : nullptr;
+    jclass iterator = j.findClass(kJavaIterator);
+    g.iterHasNext = iterator ? j.method(iterator, kIteratorHasNext) : nullptr;
+    g.iterNext = iterator ? j.method(iterator, kIteratorNext) : nullptr;
+    g.bePos = j.method(j.findClass(kBlockEntity), kBlockEntityGetPos);
+    jclass vec3i = j.findClass(kVec3i);
+    g.vx = vec3i ? j.method(vec3i, kVec3iGetX) : nullptr;
+    g.vy = vec3i ? j.method(vec3i, kVec3iGetY) : nullptr;
+    g.vz = vec3i ? j.method(vec3i, kVec3iGetZ) : nullptr;
+    blockPosClass_ = j.findClass(kBlockPos);
+    jclass blockPos = blockPosClass_;
+    g.blockPosOfFloored = blockPos ? j.method(blockPos, kBlockPosOfFloored) : nullptr;
     g.getBlock = j.method(j.findClass(kBlockState), kStateGetBlock);
+    g.identifier = j.findClass(kIdentifier);
+    g.tryParse = g.identifier ? j.method(g.identifier, kIdentifierTryParse) : nullptr;
+    jclass registry = j.findClass(kRegistry);
+    g.containsId = registry ? j.method(registry, kRegistryContainsId) : nullptr;
+    g.registryGet = registry ? j.method(registry, kRegistryGet) : nullptr;
     if (!g.blockRegistry) {
         jclass registries = j.findClass(kRegistries);
         jfieldID field = registries ? j.field(registries, kRegistriesBlock) : nullptr;
@@ -91,365 +90,211 @@ bool SpawnerFinder::resolveIds(JNIEnv* env) {
             env->DeleteLocalRef(local);
         }
     }
-    g.ok = g.identifier && g.tryParse && g.containsId && g.registryGet && g.blockRegistry && g.isChunkLoaded &&
-           g.getChunk && g.getBottomY && g.getTopY && g.getSection && g.sectionIsEmpty && g.sectionGetState &&
-           g.getBlock;
+    g.ok = g.isChunkLoaded && g.getChunk && g.getBlockState && g.getBlockEntities && g.mapValues &&
+           g.iterableIterator && g.iterHasNext && g.iterNext && g.bePos && g.vx && g.vy && g.vz &&
+           g.blockPosOfFloored && g.getBlock && g.identifier && g.tryParse && g.containsId && g.registryGet &&
+           g.blockRegistry;
     if (!g.ok) status_ = "game classes not found";
     return g.ok;
 }
-jobject SpawnerFinder::blockAt(JNIEnv* env, jobject section, int lx, int ly, int lz) {
-    jobject state = env->CallObjectMethod(section, g.sectionGetState, lx & 15, ly & 15, lz & 15);
-    jobject block = state && !env->ExceptionCheck() ? env->CallObjectMethod(state, g.getBlock) : nullptr;
-    if (env->ExceptionCheck()) {
-        env->ExceptionClear();
-        block = nullptr;
-    }
-    if (state) env->DeleteLocalRef(state);
-    return block;
-}
-
-void SpawnerFinder::releaseTargets(JNIEnv* env) {
-    for (Target& target : targets_) {
-        if (target.block && env) env->DeleteGlobalRef(target.block);
-        target.block = nullptr;
-    }
-    targets_.clear();
-    if (lava_ && env) env->DeleteGlobalRef(lava_);
-    lava_ = nullptr;
-    if (lastMiss_ && env) env->DeleteGlobalRef(lastMiss_);
-    lastMiss_ = nullptr;
-}
-
-void SpawnerFinder::rebuildTargets(JNIEnv* env) {
-    releaseTargets(env);
-    std::string unknown;
-
-    auto resolve = [&](const std::string& id) -> jobject {
-        VP_JNI_PUSH(env, 8);
-        jstring text = env->NewStringUTF(id.c_str());
-        jobject identifier = text ? env->CallStaticObjectMethod(g.identifier, g.tryParse, text) : nullptr;
-        const bool known = identifier && !env->ExceptionCheck() &&
-                           env->CallBooleanMethod(g.blockRegistry, g.containsId, identifier) == JNI_TRUE;
-        jobject block = known && !env->ExceptionCheck()
-                            ? env->CallObjectMethod(g.blockRegistry, g.registryGet, identifier)
-                            : nullptr;
-        if (env->ExceptionCheck()) {
-            env->ExceptionClear();
-            block = nullptr;
-        }
-        jobject global = block ? env->NewGlobalRef(block) : nullptr;
-        VP_JNI_POP(env, nullptr);
-        return global;
-    };
-
-    for (const Light& light : kLights) {
-        const std::string id = std::string("minecraft:") + light.id;
-        jobject block = resolve(id);
-        if (block) {
-            Target target;
-            target.id = id;
-            target.block = block;
-            target.color = colorFor(id);
-            target.weight = light.weight;
-            targets_.push_back(std::move(target));
-        } else {
-            unknown += (unknown.empty() ? "" : ", ") + std::string(light.id);
-        }
-    }
-    lava_ = resolve("minecraft:lava");
-
-    char line[220];
-    snprintf(line, sizeof(line), "%d light type%s%s", static_cast<int>(targets_.size()),
-             targets_.size() == 1 ? "" : "s", lava_ ? "" : " (no lava)");
-    status_ = line;
-    if (!unknown.empty()) status_ += "  -  unknown: " + unknown;
-}
-
-void SpawnerFinder::releaseSweep(JNIEnv* env) {
-    if (env && section_) env->DeleteGlobalRef(section_);
-    if (env && chunk_) env->DeleteGlobalRef(chunk_);
-    section_ = nullptr;
-    chunk_ = nullptr;
-    chunkValid_ = false;
+void SpawnerFinder::releaseSpawner(JNIEnv* env) {
+    if (spawner_ && env) env->DeleteGlobalRef(spawner_);
+    if (trialSpawner_ && env) env->DeleteGlobalRef(trialSpawner_);
+    spawner_ = nullptr;
+    trialSpawner_ = nullptr;
 }
 
 void SpawnerFinder::restart() {
-    scores_.clear();
-    lights_.clear();
-    lavas_.clear();
-    sections_.clear();
-    sectionCursor_ = 0;
-    activeScore_ = -1;
-    scanned_ = 0;
+    found_.clear();
+    chunks_.clear();
+    cursor_ = 0;
+    passes_ = 0;
 
-    radius_ = std::clamp(client::settings().spawnerFinderChunks, 2, 12);
+    const int radius = std::clamp(client::settings().spawnerFinderChunks, 2, 16);
     const PlayerInfo& self = game().snapshot().self;
     const int cx0 = static_cast<int>(std::floor(self.x)) >> 4;
     const int cz0 = static_cast<int>(std::floor(self.z)) >> 4;
-
-    for (int dz = -radius_; dz <= radius_; ++dz) {
-        for (int dx = -radius_; dx <= radius_; ++dx) {
-            if (scores_.size() >= kMaxChunks) break;
-            ChunkScore score;
-            score.cx = cx0 + dx;
-            score.cz = cz0 + dz;
-            score.top = lo_[1];
-            score.bottom = hi_[1];
-            scores_.push_back(score);
-        }
-    }
-
-    const int sy0 = lo_[1] >> 4;
-    const int sy1 = hi_[1] >> 4;
-    for (size_t i = 0; i < scores_.size(); ++i) {
-        for (int sy = sy0; sy <= sy1; ++sy) {
-            sections_.push_back(SectionKey{scores_[i].cx, sy, scores_[i].cz, static_cast<int>(i)});
-            ++scores_[i].remaining;
+    for (int dz = -radius; dz <= radius; ++dz) {
+        for (int dx = -radius; dx <= radius; ++dx) {
+            chunks_.push_back({cx0 + dx, cz0 + dz});
         }
     }
 }
 
-bool SpawnerFinder::nearLava(int x, int y, int z) const {
-    const int gap = 0;
-    if (gap <= 0) return false;
-    const int g2 = gap * gap;
-    for (const Node& lava : lavas_) {
-        const int dx = lava.x - x;
-        if (dx > gap || dx < -gap) continue;
-        const int dy = lava.y - y;
-        if (dy > gap || dy < -gap) continue;
-        const int dz = lava.z - z;
-        if (dz > gap || dz < -gap) continue;
-        if (dx * dx + dy * dy + dz * dz <= g2) return true;
-    }
-    return false;
-}
 void SpawnerFinder::onEnable(JNIEnv* env) {
-    rebuildTargets(env);
+    releaseSpawner(env);
     restart();
-    sweeping_ = false;
 }
 
 void SpawnerFinder::onDisable(JNIEnv* env) {
-    releaseTargets(env);
-    releaseSweep(env);
-    sweeping_ = false;
-    scores_.clear();
-    lights_.clear();
-    lavas_.clear();
+    releaseSpawner(env);
+    found_.clear();
+    chunks_.clear();
     status_.clear();
 }
 
 void SpawnerFinder::onTick(JNIEnv* env) {
     if (!env || !resolveIds(env)) return;
+    if (!spawner_ || !trialSpawner_) {
+        VP_JNI_PUSH(env, 16);
+        auto resolveBlock = [&](const char* name) -> jobject {
+            jstring text = env->NewStringUTF(name);
+            jobject id = text ? env->CallStaticObjectMethod(g.identifier, g.tryParse, text) : nullptr;
+            const bool known = id && !env->ExceptionCheck() &&
+                               env->CallBooleanMethod(g.blockRegistry, g.containsId, id) == JNI_TRUE;
+            jobject block = known && !env->ExceptionCheck()
+                                ? env->CallObjectMethod(g.blockRegistry, g.registryGet, id)
+                                : nullptr;
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                block = nullptr;
+            }
+            return block ? env->NewGlobalRef(block) : nullptr;
+        };
+        if (!spawner_) spawner_ = resolveBlock("minecraft:spawner");
+        if (!trialSpawner_) trialSpawner_ = resolveBlock("minecraft:trial_spawner");
+        VP_JNI_POP(env, nullptr);
+        char line[96];
+        snprintf(line, sizeof(line), "%s%s%s", spawner_ ? "spawner" : "",
+                 spawner_ && trialSpawner_ ? " + " : "", trialSpawner_ ? "trial spawner" : "");
+        status_ = line[0] ? line : "no spawner block";
+    }
+    if (chunks_.empty()) restart();
     jobject world = game().currentWorld(env);
     if (!world) return;
-    if (targets_.empty()) rebuildTargets(env);
-    if (!targets_.empty()) tickScan(env, world);
+    tickScan(env, world);
     env->DeleteLocalRef(world);
 }
 
 void SpawnerFinder::tickScan(JNIEnv* env, jobject world) {
-    const client::Settings& s = client::settings();
+    if (chunks_.empty()) return;
+    int budget = kChunksPerTick;
+    while (budget-- > 0 && !chunks_.empty()) {
+        if (cursor_ >= chunks_.size()) {
+            cursor_ = 0;
+            ++passes_;
+            break;
+        }
+        const auto chunkPos = chunks_[cursor_++];
+        VP_JNI_PUSH(env, 128);
 
-    if (!sweeping_) {
-        releaseSweep(env);
-        const int bottomY = env->CallIntMethod(world, g.getBottomY);
-        const int topY = env->CallIntMethod(world, g.getTopY);
+        const bool loaded = env->CallBooleanMethod(world, g.isChunkLoaded, chunkPos.first, chunkPos.second) == JNI_TRUE;
+        jobject chunk = loaded && !env->ExceptionCheck()
+                            ? env->CallObjectMethod(world, g.getChunk, chunkPos.first, chunkPos.second)
+                            : nullptr;
         if (env->ExceptionCheck()) {
             env->ExceptionClear();
-            return;
+            chunk = nullptr;
         }
-        const PlayerInfo& self = game().snapshot().self;
-        const int px = static_cast<int>(std::floor(self.x));
-        const int pz = static_cast<int>(std::floor(self.z));
-        const int r = std::clamp(s.spawnerFinderChunks, 2, 12) * 16;
-        lo_[0] = px - r;
-        lo_[2] = pz - r;
-        hi_[0] = px + r;
-        hi_[2] = pz + r;
-        lo_[1] = std::max(bottomY, -64);
-        hi_[1] = topY;
-        bottomSection_ = bottomY >> 4;
-        restart();
-        sweeping_ = true;
-    }
+        if (!chunk) {
+            VP_JNI_POP(env, nullptr);
+            continue;
+        }
 
-    int budget = kBlocksPerTick;
-    while (budget > 0 && sweeping_) {
-        VP_JNI_PUSH(env, 64);
+        jobject map = env->CallObjectMethod(chunk, g.getBlockEntities);
+        jobject values = map && !env->ExceptionCheck() ? env->CallObjectMethod(map, g.mapValues) : nullptr;
+        jobject iterator = values && !env->ExceptionCheck()
+                               ? env->CallObjectMethod(values, g.iterableIterator)
+                               : nullptr;
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            iterator = nullptr;
+        }
 
-        if (!section_) {
-            if (sectionCursor_ >= sections_.size()) {
-                // Filter player-lit lava pools out before publishing the sweep.
-                lights_.erase(std::remove_if(lights_.begin(), lights_.end(),
-                                             [this](const Node& n) { return nearLava(n.x, n.y, n.z); }),
-                              lights_.end());
-                for (ChunkScore& score : scores_) {
-                    score.score = 0;
-                    score.count = 0;
-                }
-                for (const Node& node : lights_) {
-                    const int index = (node.x >> 4) - (lo_[0] >> 4);
-                    (void)index;
-                    for (ChunkScore& score : scores_) {
-                        if (score.cx != (node.x >> 4) || score.cz != (node.z >> 4)) continue;
-                        score.score += targets_[node.target].weight * 6;
-                        ++score.count;
-                        if (score.top > node.y) score.top = node.y;
-                        if (score.bottom < node.y) score.bottom = node.y;
-                        break;
-                    }
-                }
-                lavas_.clear();
-                releaseSweep(env);
-                sweeping_ = false;
-                VP_JNI_POP(env, nullptr);
-                break;
-            }
-            const SectionKey key = sections_[sectionCursor_];
-            budget -= 16;
-
-            if (!chunkValid_ || chunkKey_[0] != key.cx || chunkKey_[1] != key.cz) {
-                if (chunk_) env->DeleteGlobalRef(chunk_);
-                chunk_ = nullptr;
-                chunkKey_[0] = key.cx;
-                chunkKey_[1] = key.cz;
-                chunkValid_ = true;
-                const bool loaded = env->CallBooleanMethod(world, g.isChunkLoaded, key.cx, key.cz) == JNI_TRUE;
-                jobject chunk = loaded && !env->ExceptionCheck()
-                                    ? env->CallObjectMethod(world, g.getChunk, key.cx, key.cz)
-                                    : nullptr;
-                if (env->ExceptionCheck()) {
-                    env->ExceptionClear();
-                    chunk = nullptr;
-                }
-                if (chunk) chunk_ = env->NewGlobalRef(chunk);
-            }
-
-            jobject section = chunk_ ? env->CallObjectMethod(chunk_, g.getSection, key.sy - bottomSection_) : nullptr;
-            bool empty = true;
-            if (!env->ExceptionCheck() && section) {
-                empty = env->CallBooleanMethod(section, g.sectionIsEmpty) == JNI_TRUE;
-            }
+        int guard = 0;
+        while (iterator && guard++ < 4096 &&
+               env->CallBooleanMethod(iterator, g.iterHasNext) == JNI_TRUE) {
+            jobject entity = env->CallObjectMethod(iterator, g.iterNext);
             if (env->ExceptionCheck()) {
                 env->ExceptionClear();
-                empty = true;
+                break;
             }
-            if (empty) {
-                ++sectionCursor_;
-                VP_JNI_POP(env, nullptr);
+            if (!entity) continue;
+
+            jobject pos = env->CallObjectMethod(entity, g.bePos);
+            if (env->ExceptionCheck() || !pos) {
+                env->ExceptionClear();
+                continue;
+            }
+            const jint x = env->CallIntMethod(pos, g.vx);
+            const jint y = env->CallIntMethod(pos, g.vy);
+            const jint z = env->CallIntMethod(pos, g.vz);
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
                 continue;
             }
 
-            section_ = env->NewGlobalRef(section);
-            activeScore_ = key.score;
-            ++scanned_;
-            const int base[3] = {key.cx << 4, key.sy << 4, key.cz << 4};
-            for (int a = 0; a < 3; ++a) {
-                sLo_[a] = std::max(lo_[a], base[a]);
-                sHi_[a] = std::min(hi_[a], base[a] + 15);
-                cursor_[a] = sLo_[a];
+            jobject blockPos = env->CallStaticObjectMethod(blockPosClass_, g.blockPosOfFloored,
+                                                           static_cast<jdouble>(x) + 0.5,
+                                                           static_cast<jdouble>(y) + 0.5,
+                                                           static_cast<jdouble>(z) + 0.5);
+            jobject state = blockPos && !env->ExceptionCheck()
+                                ? env->CallObjectMethod(world, g.getBlockState, blockPos)
+                                : nullptr;
+            jobject block = state && !env->ExceptionCheck() ? env->CallObjectMethod(state, g.getBlock) : nullptr;
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                block = nullptr;
             }
-        }
-        for (int batch = 0; batch < 16 && budget > 0 && section_; ++batch, --budget) {
-            const int x = cursor_[0];
-            const int y = cursor_[1];
-            const int z = cursor_[2];
 
-            jobject block = blockAt(env, section_, x, y, z);
-            if (block && !(lastMiss_ && env->IsSameObject(block, lastMiss_))) {
-                int hit = -1;
-                for (size_t t = 0; t < targets_.size(); ++t) {
-                    if (env->IsSameObject(block, targets_[t].block)) {
-                        hit = static_cast<int>(t);
+            bool trial = false;
+            bool hit = false;
+            if (block && spawner_ && env->IsSameObject(block, spawner_)) hit = true;
+            if (!hit && block && trialSpawner_ && env->IsSameObject(block, trialSpawner_)) {
+                hit = true;
+                trial = true;
+            }
+            if (hit && found_.size() < kMaxNodes) {
+                bool duplicate = false;
+                for (const Node& node : found_) {
+                    if (node.x == x && node.y == y && node.z == z) {
+                        duplicate = true;
                         break;
                     }
                 }
-                if (hit >= 0) {
-                    if (lights_.size() < kMaxNodes) lights_.push_back(Node{x, y, z, static_cast<uint8_t>(hit)});
-                } else if (lava_ && env->IsSameObject(block, lava_)) {
-                    if (lavas_.size() < kMaxNodes) lavas_.push_back(Node{x, y, z, 0});
-                    if (lastMiss_) env->DeleteGlobalRef(lastMiss_);
-                    lastMiss_ = env->NewGlobalRef(block);
-                } else {
-                    if (lastMiss_) env->DeleteGlobalRef(lastMiss_);
-                    lastMiss_ = env->NewGlobalRef(block);
-                }
-            }
-            if (block) env->DeleteLocalRef(block);
-
-            if (++cursor_[1] > sHi_[1]) {
-                cursor_[1] = sLo_[1];
-                if (++cursor_[2] > sHi_[2]) {
-                    cursor_[2] = sLo_[2];
-                    if (++cursor_[0] > sHi_[0]) {
-                        env->DeleteGlobalRef(section_);
-                        section_ = nullptr;
-                        if (activeScore_ >= 0 && activeScore_ < static_cast<int>(scores_.size())) {
-                            ChunkScore& score = scores_[activeScore_];
-                            if (--score.remaining <= 0) score.complete = true;
-                        }
-                        activeScore_ = -1;
-                        ++sectionCursor_;
-                    }
-                }
+                if (!duplicate) found_.push_back(Node{x, y, z, trial});
             }
         }
         VP_JNI_POP(env, nullptr);
     }
 }
-void SpawnerFinder::onRender3D(ImDrawList* drawList, ImVec2 display) {
-    const client::Settings& s = client::settings();
 
-    struct Ranked { int index; int pct; };
-    std::vector<Ranked> ranked;
-    for (size_t i = 0; i < scores_.size(); ++i) {
-        const ChunkScore& score = scores_[i];
-        if (!score.complete || score.count <= 0) continue;
-        ranked.push_back(Ranked{static_cast<int>(i), std::min(99, score.score)});
+void SpawnerFinder::onRender3D(ImDrawList* drawList, ImVec2 display) {
+    (void)display;
+    const CameraState& camera = game().snapshot().camera;
+
+    struct Drawn { const Node* node; double distance; };
+    std::vector<Drawn> order;
+    order.reserve(found_.size());
+    for (const Node& node : found_) {
+        const double dx = node.x + 0.5 - camera.x;
+        const double dy = node.y + 0.5 - camera.y;
+        const double dz = node.z + 0.5 - camera.z;
+        order.push_back({&node, std::sqrt(dx * dx + dy * dy + dz * dz)});
     }
-    if (ranked.empty()) return;
-    std::sort(ranked.begin(), ranked.end(), [](const Ranked& a, const Ranked& b) { return a.pct > b.pct; });
-    if (ranked.size() > 20) ranked.resize(20);
+    std::sort(order.begin(), order.end(), [](const Drawn& a, const Drawn& b) { return a.distance < b.distance; });
 
     int labels = 0;
-    for (size_t r = 0; r < ranked.size(); ++r) {
-        const ChunkScore& score = scores_[ranked[r].index];
-        const int pct = ranked[r].pct;
-        const ImU32 color = pct >= 70 ? theme::kAccentPink : (pct >= 35 ? theme::kAccentAmber : IM_COL32(255, 190, 90, 255));
-
-        const double x0 = score.cx * 16.0;
-        const double z0 = score.cz * 16.0;
-        const double yLo = std::max(-64.0, static_cast<double>(score.top) - 1.0);
-        const double yHi = std::min(320.0, static_cast<double>(score.bottom) + 1.0);
-        drawFilledBox(drawList, Vec3{x0, yLo, z0}, Vec3{x0 + 16.0, yHi, z0 + 16.0}, theme::alpha(color, 0.8f),
-                      theme::alpha(color, 0.08f));
-
-        if (r < 5) {
-            for (const Node& light : lights_) {
-                if ((light.x >> 4) != score.cx || (light.z >> 4) != score.cz) continue;
-                if (light.target >= targets_.size()) continue;
-                drawFilledBox(drawList, Vec3{light.x + 0.25, light.y + 0.25, light.z + 0.25},
-                              Vec3{light.x + 0.75, light.y + 0.75, light.z + 0.75},
-                              theme::alpha(targets_[light.target].color, 0.95f),
-                              theme::alpha(targets_[light.target].color, 0.4f));
-            }
-        }
-
-        if (labels < 10 && true) {
+    for (const Drawn& drawn : order) {
+        const Node& node = *drawn.node;
+        const ImU32 color = node.trial ? IM_COL32(150, 210, 255, 255) : IM_COL32(186, 120, 255, 255);
+        drawFilledBox(drawList, Vec3{node.x + 0.02, node.y + 0.02, node.z + 0.02},
+                      Vec3{node.x + 0.98, node.y + 0.98, node.z + 0.98}, theme::alpha(color, 0.95f),
+                      theme::alpha(color, 0.3f));
+        if (labels < 8) {
             ImVec2 anchor{};
             float depth = 0.0f;
-            if (worldToScreen(Vec3{x0 + 8.0, yHi, z0 + 8.0}, anchor, depth)) {
+            if (worldToScreen(Vec3{node.x + 0.5, node.y + 1.4, node.z + 0.5}, anchor, depth)) {
                 char text[128];
-                snprintf(text, sizeof(text), "%d%%  %d light  %d %d", pct, score.count, score.cx, score.cz);
+                snprintf(text, sizeof(text), "%s %d %d %d  %.0fm", node.trial ? "trial" : "spawner", node.x, node.y,
+                         node.z, drawn.distance);
                 ImFont* font = fonts().medium ? fonts().medium : ImGui::GetFont();
                 const ImVec2 size = font->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, text);
-                const ImVec2 min(anchor.x - size.x * 0.5f - 8.0f, anchor.y - 10.0f);
-                const ImVec2 max(anchor.x + size.x * 0.5f + 8.0f, anchor.y + 10.0f);
+                const ImVec2 min(anchor.x - size.x * 0.5f - 8.0f, anchor.y - 9.0f);
+                const ImVec2 max(anchor.x + size.x * 0.5f + 8.0f, anchor.y + 9.0f);
                 drawList->AddRectFilled(min, max, theme::alpha(theme::kPanel, 0.92f), 8.0f);
-                drawList->AddRect(min, max, theme::alpha(color, 0.65f), 8.0f);
-                drawList->AddText(font, 12.0f, ImVec2(min.x + 8.0f, min.y + (20.0f - size.y) * 0.5f),
+                drawList->AddRect(min, max, theme::alpha(color, 0.6f), 8.0f);
+                drawList->AddText(font, 12.0f, ImVec2(min.x + 8.0f, min.y + (18.0f - size.y) * 0.5f),
                                   theme::kText, text);
                 ++labels;
             }
@@ -460,20 +305,12 @@ void SpawnerFinder::onRender3D(ImDrawList* drawList, ImVec2 display) {
 void SpawnerFinder::drawSettings() {
     client::Settings& s = client::settings();
     ImGui::PushItemWidth(-1.0f);
-    ImGui::SliderInt("##sfradius", &s.spawnerFinderChunks, 2, 12, "radius %d chunks");
+    ImGui::SliderInt("##sfradius", &s.spawnerFinderChunks, 2, 16, "radius %d chunks");
     ImGui::PopItemWidth();
     ImGui::Separator();
-    ImGui::TextDisabled("%d found, %d chunk", static_cast<int>(lights_.size()), static_cast<int>(scores_.size()));
-    if (sweeping_) ImGui::TextDisabled("scanning...");
+    ImGui::TextDisabled("%d found  -  pass %d", static_cast<int>(found_.size()), passes_);
     if (!status_.empty()) ImGui::TextDisabled("%s", status_.c_str());
-    if (ImGui::Button("Rescan", ImVec2(-1.0f, 0.0f))) {
-        releaseSweep(nullptr);
-        scores_.clear();
-        lights_.clear();
-        lavas_.clear();
-        sections_.clear();
-        sweeping_ = false;
-    }
+    if (ImGui::Button("Rescan", ImVec2(-1.0f, 0.0f))) restart();
 }
 
 } // namespace vp::features
