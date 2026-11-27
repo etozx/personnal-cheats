@@ -1,4 +1,4 @@
-#include "client/features/lightfinder.h"
+﻿#include "client/features/lightfinder.h"
 
 #include "client/core/config.h"
 #include "client/core/game.h"
@@ -182,7 +182,6 @@ void LightFinder::releaseSweep(JNIEnv* env) {
 void LightFinder::restart() {
     scores_.clear();
     lights_.clear();
-    lavas_.clear();
     sections_.clear();
     sectionCursor_ = 0;
     activeScore_ = -1;
@@ -287,27 +286,27 @@ void LightFinder::tickScan(JNIEnv* env, jobject world) {
 
         if (!section_) {
             if (sectionCursor_ >= sections_.size()) {
-                // Filter player-lit lava pools out before publishing the sweep.
-                lights_.erase(std::remove_if(lights_.begin(), lights_.end(),
-                                             [this](const Node& n) { return nearLava(n.x, n.y, n.z); }),
-                              lights_.end());
                 for (ChunkScore& score : scores_) {
                     score.score = 0;
                     score.count = 0;
+                    score.types = 0;
                 }
                 for (const Node& node : lights_) {
                     const int index = (node.x >> 4) - (lo_[0] >> 4);
                     (void)index;
                     for (ChunkScore& score : scores_) {
                         if (score.cx != (node.x >> 4) || score.cz != (node.z >> 4)) continue;
-                        score.score += targets_[node.target].weight * 6;
+                        score.score += targets_[node.target].weight * 4;
+                        if (score.count < 4) score.score += 6;
+                        if (node.y < 30) score.score += 4;
+                        const uint32_t bit = 1u << (node.target & 31);
+                        if (!(score.types & bit)) { score.types |= bit; score.score += 8; }
                         ++score.count;
                         if (score.top > node.y) score.top = node.y;
                         if (score.bottom < node.y) score.bottom = node.y;
                         break;
                     }
                 }
-                lavas_.clear();
                 releaseSweep(env);
                 sweeping_ = false;
                 VP_JNI_POP(env, nullptr);
@@ -447,8 +446,27 @@ void LightFinder::onRender3D(ImDrawList* drawList, ImVec2 display) {
             ImVec2 anchor{};
             float depth = 0.0f;
             if (worldToScreen(Vec3{x0 + 8.0, yHi, z0 + 8.0}, anchor, depth)) {
-                char text[128];
-                snprintf(text, sizeof(text), "%d%%  %d light  %d %d", pct, score.count, score.cx, score.cz);
+                const char* verdict = pct >= 70 ? "base" : (pct >= 35 ? "cluster" : "sparse");
+                int counts[32] = {};
+                for (const Node& other : lights_) {
+                    if ((other.x >> 4) != score.cx || (other.z >> 4) != score.cz) continue;
+                    if (other.target < 32) ++counts[other.target];
+                }
+                int best = -1;
+                int bestCount = 0;
+                for (int t = 0; t < 32 && t < static_cast<int>(targets_.size()); ++t) {
+                    if (counts[t] > bestCount) { bestCount = counts[t]; best = t; }
+                }
+                const std::string dominant = best >= 0 && best < static_cast<int>(targets_.size())
+                                                 ? targets_[best].id.substr(10)
+                                                 : std::string("mixed");
+                const CameraState& cam = game().snapshot().camera;
+                const double cdx = x0 + 8.0 - cam.x;
+                const double cdz = z0 + 8.0 - cam.z;
+                const double cdist = std::sqrt(cdx * cdx + cdz * cdz);
+                char text[224];
+                snprintf(text, sizeof(text), "%s  %d%%  %s x%d  y%d..%d  %.0fm  %d %d", verdict, pct,
+                         dominant.c_str(), score.count, score.top, score.bottom, cdist, score.cx, score.cz);
                 ImFont* font = fonts().medium ? fonts().medium : ImGui::GetFont();
                 const ImVec2 size = font->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, text);
                 const ImVec2 min(anchor.x - size.x * 0.5f - 8.0f, anchor.y - 10.0f);
@@ -458,8 +476,7 @@ void LightFinder::onRender3D(ImDrawList* drawList, ImVec2 display) {
                 drawList->AddText(font, 12.0f, ImVec2(min.x + 8.0f, min.y + (20.0f - size.y) * 0.5f),
                                   theme::kText, text);
                 ++labels;
-            }
-        }
+            }        }
     }
 }
 

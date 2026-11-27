@@ -165,6 +165,9 @@ inline constexpr FieldSpec kForwardKey{{"field_1894", "s", "forwardKey"}, false}
 inline constexpr FieldSpec kJumpKey{{"field_1903", "w", "jumpKey"}, false};
 inline constexpr FieldSpec kSneakKey{{"field_1832", "x", "sneakKey"}, false};
 inline constexpr FieldSpec kSprintKey{{"field_1867", "y", "sprintKey"}, false};
+inline constexpr FieldSpec kBackKey{{"field_1890", "r", "backKey"}, false};
+inline constexpr FieldSpec kLeftKey{{"field_1889", "s", "leftKey"}, false};
+inline constexpr FieldSpec kRightKey{{"field_1891", "t", "rightKey"}, false};
 inline constexpr MethodSpec kKeyBindingSetPressed{{"method_23481", "a", "setPressed"}, 1, 'V'};
 
 // ------------------------------------------------------------------ framebuffer

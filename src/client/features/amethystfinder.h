@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <jni.h>
 
@@ -47,6 +47,7 @@ private:
         int cz = 0;
         int score = 0;
         int count = 0;
+        uint32_t types = 0;
         int top = 0;
         int bottom = 0;
         int remaining = 0;

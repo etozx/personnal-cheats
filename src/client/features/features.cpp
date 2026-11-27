@@ -323,6 +323,8 @@ void updateFreecam(JNIEnv* env) {
     static jobject camEntity = nullptr;
     static jmethodID setPos = nullptr, setYaw = nullptr, setPitch = nullptr;
     static jfieldID fCameraEntity = nullptr;
+    static jfieldID fOptions = nullptr, fwdKey = nullptr, backKey = nullptr, leftKey = nullptr, rightKey = nullptr, jumpKey = nullptr, sneakKey = nullptr;
+    static jmethodID setPressed = nullptr;
     if (!camEntity) {
         JavaVm& j = java();
         const Game::Ids& gids = game().ids();
@@ -330,6 +332,14 @@ void updateFreecam(JNIEnv* env) {
         fCameraEntity = gids.mcClass ? j.field(gids.mcClass, kFieldCameraEntity) : nullptr;
         setPos = j.method(gids.entityClass, kEntitySetPosition);
         setYaw = gids.setYaw; setPitch = gids.setPitch;
+        fOptions = gids.fOptions;
+        fwdKey = j.field(gids.gameOptionsClass, kForwardKey);
+        backKey = j.field(gids.gameOptionsClass, kBackKey);
+        leftKey = j.field(gids.gameOptionsClass, kLeftKey);
+        rightKey = j.field(gids.gameOptionsClass, kRightKey);
+        jumpKey = j.field(gids.gameOptionsClass, kJumpKey);
+        sneakKey = j.field(gids.gameOptionsClass, kSneakKey);
+        setPressed = j.method(gids.keyBindingClass, kKeyBindingSetPressed);
         jmethodID ctor = standClass ? env->GetMethodID(standClass, "<init", "(Lnet/minecraft/class_1937;DDD)V") : nullptr;
         env->ExceptionClear();
         jobject world = game().currentWorld(env);
@@ -347,6 +357,20 @@ void updateFreecam(JNIEnv* env) {
     env->ExceptionClear();
     jobject mcObj = game().mcObject();
     if (mcObj) env->SetObjectField(mcObj, fCameraEntity, camEntity);
+    // Freeze the player: KeyboardInput only writes pressed on key events, so
+    // clearing it holds until the key is released and no walk packets go out.
+    if (fOptions && setPressed) {
+        jobject opts = env->GetObjectField(mcObj, fOptions);
+        if (opts) {
+            for (jfieldID f : {fwdKey, backKey, leftKey, rightKey, jumpKey, sneakKey}) {
+                if (!f) continue;
+                jobject kb = env->GetObjectField(opts, f);
+                if (kb) { env->CallVoidMethod(kb, setPressed, JNI_FALSE); env->DeleteLocalRef(kb); }
+            }
+            env->DeleteLocalRef(opts);
+        }
+    }
+    env->ExceptionClear();
 
     // Keep the ESP projection in sync with the detached camera this frame.
     snapshot.camera.x = g_freePosition.x;
