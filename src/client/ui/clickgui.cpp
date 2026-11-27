@@ -22,10 +22,10 @@ using client::Module;
 using client::ModuleManager;
 
 // Base sizes at 1080p; everything is multiplied by the frame's scale.
-constexpr float kColumnWidth = 196.0f;
-constexpr float kHeaderHeight = 30.0f;
-constexpr float kRowHeight = 25.0f;
-constexpr float kGap = 10.0f;
+constexpr float kColumnWidth = 208.0f;
+constexpr float kHeaderHeight = 34.0f;
+constexpr float kRowHeight = 30.0f;
+constexpr float kGap = 12.0f;
 constexpr float kTop = 70.0f;  // leaves room for HUD lines and the lock banner
 
 float g_scale = 1.0f;
@@ -132,10 +132,10 @@ void drawModule(Module& module, float width) {
 
     // Row background: accent bar + tint when on, soft highlight on hover.
     if (on) {
-        drawList->AddRectFilled(min, max, theme::alpha(accent(), locked ? 0.16f : (hovered ? 0.34f : 0.26f)));
-        drawList->AddRectFilled(min, ImVec2(min.x + S(3.0f), max.y), theme::alpha(accent(), locked ? 0.45f : 1.0f));
+        drawList->AddRectFilled(ImVec2(min.x + S(2.0f), min.y + S(1.0f)), ImVec2(max.x - S(2.0f), max.y - S(1.0f)), theme::alpha(accent(), locked ? 0.16f : (hovered ? 0.34f : 0.26f)), S(6.0f));
+        drawList->AddRectFilled(ImVec2(min.x + S(2.0f), min.y + S(4.0f)), ImVec2(min.x + S(5.0f), max.y - S(4.0f)), theme::alpha(accent(), locked ? 0.45f : 1.0f), S(2.0f));
     } else if (hovered) {
-        drawList->AddRectFilled(min, max, theme::alpha(IM_COL32_WHITE, 0.06f));
+        drawList->AddRectFilled(ImVec2(min.x + S(2.0f), min.y + S(1.0f)), ImVec2(max.x - S(2.0f), max.y - S(1.0f)), theme::alpha(IM_COL32_WHITE, 0.06f), S(6.0f));
     }
 
     ImFont* font = fonts().medium ? fonts().medium : ImGui::GetFont();
