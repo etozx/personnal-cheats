@@ -9,6 +9,7 @@
 #include "client/features/spearmacro.h"
 #include "client/features/autoarmor.h"
 #include "client/features/lightfinder.h"
+#include "client/features/spawnerfinder.h"
 #include "client/modules/module.h"
 
 #include "client/core/config.h"
@@ -808,6 +809,7 @@ void registerModules() {
     m.add<SpearMacro>();
     m.add<AutoArmor>();
     m.add<LightFinder>();
+    m.add<SpawnerFinder>();
     m.add<Scaffold>();
     m.add<Flight>();
     m.add<ClickGui>();
