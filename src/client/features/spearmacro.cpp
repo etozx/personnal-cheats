@@ -1,4 +1,4 @@
-#include "client/features/spearmacro.h"
+﻿#include "client/features/spearmacro.h"
 
 #include "client/core/config.h"
 #include "client/core/game.h"
@@ -35,6 +35,9 @@ struct Ids {
     jmethodID containsId = nullptr;
     jmethodID registryGet = nullptr;
     jobject itemRegistry = nullptr;
+    jmethodID attack = nullptr;
+    jmethodID cooldown = nullptr;
+    jmethodID onGround = nullptr;
     bool ok = false;
 };
 Ids g;
@@ -71,6 +74,10 @@ bool SpearMacro::resolveIds(JNIEnv* env) {
     jclass world = j.findClass(kWorld);
     g.getPlayers = world ? j.method(world, kGetPlayers) : nullptr;
     jclass entity = j.findClass(kEntity);
+    g.onGround = entity ? j.method(entity, kEntityIsOnGround) : nullptr;
+    jclass living = j.findClass(kLivingEntity);
+    g.attack = living ? j.method(living, kEntityAttack) : nullptr;
+    g.cooldown = living ? j.method(living, kAttackCooldown) : nullptr;
     g.getX = entity ? j.method(entity, kGetX) : nullptr;
     g.getY = entity ? j.method(entity, kGetY) : nullptr;
     g.getZ = entity ? j.method(entity, kGetZ) : nullptr;
@@ -146,14 +153,14 @@ void SpearMacro::rebuildItems(JNIEnv* env) {
     if (!unknown.empty()) status_ += "  -  unknown: " + unknown;
 }
 
-bool SpearMacro::enemyNear(JNIEnv* env, jobject world, jobject player, double range) {
+double SpearMacro::nearestEnemy(JNIEnv* env, jobject world, jobject player, double range, jobject& out) {
     VP_JNI_PUSH(env, 512);
     jobject list = env->CallObjectMethod(world, g.getPlayers);
     const jint count = list && !env->ExceptionCheck() ? env->CallIntMethod(list, g.listSize) : 0;
     if (env->ExceptionCheck()) env->ExceptionClear();
     const PlayerInfo& self = game().snapshot().self;
-    bool inReach = false;
-    for (jint i = 0; i < count && i < 256 && !inReach; ++i) {
+    double best = -1.0;
+    for (jint i = 0; i < count && i < 256; ++i) {
         jobject entity = env->CallObjectMethod(list, g.listGet, i);
         if (env->ExceptionCheck()) {
             env->ExceptionClear();
@@ -164,14 +171,20 @@ bool SpearMacro::enemyNear(JNIEnv* env, jobject world, jobject player, double ra
         const double dx = env->CallDoubleMethod(entity, g.getX) - self.x;
         const double dy = env->CallDoubleMethod(entity, g.getY) - self.y;
         const double dz = env->CallDoubleMethod(entity, g.getZ) - self.z;
+        env->DeleteLocalRef(entity);
         if (env->ExceptionCheck()) {
             env->ExceptionClear();
             continue;
         }
-        if (std::sqrt(dx * dx + dy * dy + dz * dz) <= range) inReach = true;
+        const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (distance <= range && (best < 0.0 || distance < best)) {
+            best = distance;
+            if (out) env->DeleteGlobalRef(out);
+            out = env->NewGlobalRef(entity);
+        }
     }
     VP_JNI_POP(env, nullptr);
-    return inReach;
+    return best;
 }
 
 void SpearMacro::onEnable(JNIEnv*) {
@@ -231,10 +244,40 @@ void SpearMacro::onTick(JNIEnv* env) {
         }
     }
 
-    if (world && enemyNear(env, world, player, std::clamp(s.spearRange, 1.0f, 6.0f)) && match >= 0) {
+    const double range = std::clamp(s.spearRange, 1.0f, 6.0f);
+    const double minRange = std::clamp(s.spearMinRange, 0.0f, 4.0f);
+    jobject target = nullptr;
+    const double nearest = world ? nearestEnemy(env, world, player, range, target) : -1.0;
+    // The jab cannot connect closer than 2 blocks, so never swap inside that.
+    const bool inBand = nearest > minRange && nearest <= range;
+    if (inBand && match >= 0) {
         if (current != match) env->SetIntField(inventory, g.selected, match);
         holding_ = true;
         if (savedSlot_ < 0) savedSlot_ = current;
+
+        // Jump first: Lunge needs 7+ hunger, scales with attack speed, and fires
+        // even on a miss, so a sprint-jump jab is a dash that also clears the
+        // 4.6 blocks/s charge threshold.
+        if (s.spearSprintJump && g.onGround && target && env->CallBooleanMethod(player, g.onGround) == JNI_TRUE) {
+            game().ids().jump ? env->CallVoidMethod(player, game().ids().jump) : (void)0;
+        }
+        // Cooldown is per item, so the swap above already reset the meter to the
+        // new slot's own progress. Only fire on a full meter.
+        if (s.spearAutoAttack && g.attack && g.cooldown && target) {
+            const float progress = env->CallFloatMethod(player, g.cooldown, 0.5f);
+            if (!env->ExceptionCheck() && progress >= 0.98f) {
+                env->CallVoidMethod(player, g.attack, target);
+                static jobject mainHand = nullptr;
+                if (!mainHand && game().ids().handClass) {
+                    jfieldID handField = java().field(game().ids().handClass, kHandMainHand);
+                    jobject localHand = handField ? env->GetStaticObjectField(game().ids().handClass, handField) : nullptr;
+                    env->ExceptionClear();
+                    if (localHand) { mainHand = env->NewGlobalRef(localHand); env->DeleteLocalRef(localHand); }
+                }
+                if (game().ids().swingHand && mainHand) env->CallVoidMethod(player, game().ids().swingHand, mainHand);
+            }
+            env->ExceptionClear();
+        }
     } else if (!holding_) {
         savedSlot_ = current;
     } else if (holding_ && s.spearRestore && savedSlot_ >= 0) {
@@ -242,6 +285,7 @@ void SpearMacro::onTick(JNIEnv* env) {
         holding_ = false;
     }
 
+    if (target) env->DeleteGlobalRef(target);
     if (main) env->DeleteLocalRef(main);
     env->DeleteLocalRef(inventory);
     if (world) env->DeleteLocalRef(world);
@@ -252,8 +296,14 @@ void SpearMacro::drawSettings() {
     client::Settings& s = client::settings();
     ImGui::PushItemWidth(-1.0f);
     ImGui::InputTextWithHint("##spearitems", "trident, netherite_sword ...", s.spearItems, sizeof(s.spearItems));
-    ImGui::SliderFloat("##spearrange", &s.spearRange, 1.0f, 6.0f, "trigger range %.1f");
+    ImGui::SliderFloat("##spearrange", &s.spearRange, 1.0f, 6.0f, "max range %.1f");
+    ImGui::SliderFloat("##spearmin", &s.spearMinRange, 0.0f, 4.0f, "min range %.1f");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("The jab cannot hit under 2 blocks - keep this at 2.0+");
     ImGui::PopItemWidth();
+    ImGui::Checkbox("Auto attack", &s.spearAutoAttack);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Fires only on a full attack meter, so no jab is wasted");
+    ImGui::Checkbox("Sprint jump first", &s.spearSprintJump);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lunge needs 7+ hunger and scales with attack speed");
     ImGui::Checkbox("Restore previous slot", &s.spearRestore);
     ImGui::Separator();
     ImGui::TextDisabled("%d weapon%s", static_cast<int>(items_.size()), items_.size() == 1 ? "" : "s");

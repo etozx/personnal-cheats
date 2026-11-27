@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <jni.h>
 
@@ -27,7 +27,7 @@ private:
     bool resolveIds(JNIEnv* env);
     void rebuildItems(JNIEnv* env);
     void releaseItems(JNIEnv* env);
-    bool enemyNear(JNIEnv* env, jobject world, jobject player, double range);
+    double nearestEnemy(JNIEnv* env, jobject world, jobject player, double range, jobject& out);
 
     std::vector<jobject> items_;
     std::string appliedList_;

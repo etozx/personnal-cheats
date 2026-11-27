@@ -12,6 +12,7 @@
 #include "client/features/spawnerfinder.h"
 #include "client/features/amethystfinder.h"
 #include "client/features/aimassist.h"
+#include "client/features/reach.h"
 #include "client/features/signfinder.h"
 #include "client/features/trackerfinder.h"
 #include "client/modules/module.h"
@@ -51,6 +52,11 @@ Vec3 g_freePosition{};
 bool g_freePositionValid = false;
 float g_freeYaw = 0.0f;
 float g_freePitch = 0.0f;
+jobject g_camEntity = nullptr;
+jfieldID g_fCameraEntity = nullptr;
+bool g_bodyLocked = false;
+float g_bodyYaw = 0.0f;
+float g_bodyPitch = 0.0f;
 
 // action bookkeeping
 uint64_t g_lastTotemTick = 0;
@@ -263,6 +269,19 @@ void drawNameCensors(ImDrawList* drawList) {
 }
 
 // --------------------------------------------------------------- freecam
+void releaseFreecam(JNIEnv* env) {
+    g_bodyLocked = false;
+    if (!g_camEntity) return;
+    if (env) {
+        jobject mcObj = game().mcObject();
+        jobject player = game().currentPlayer(env);
+        if (mcObj && g_fCameraEntity && player) env->SetObjectField(mcObj, g_fCameraEntity, player);
+        if (player) env->DeleteLocalRef(player);
+        env->DeleteGlobalRef(g_camEntity);
+    }
+    g_camEntity = nullptr;
+}
+
 void updateFreecam(JNIEnv* env) {
     client::Settings& settings = client::settings();
     TickHook& hook = TickHook::instance();
@@ -313,6 +332,17 @@ void updateFreecam(JNIEnv* env) {
         g_freePitch += (GetAsyncKeyState(VK_UP) & 0x8000) ? -1.1f : 1.1f;
     }
     g_freePitch = std::clamp(g_freePitch, -89.9f, 89.9f);
+    if (!g_bodyLocked) {
+        g_bodyYaw = snapshot.self.yaw;
+        g_bodyPitch = snapshot.self.pitch;
+        g_bodyLocked = true;
+    } else if (!settings.menuVisible) {
+        float dyaw = snapshot.self.yaw - g_bodyYaw;
+        while (dyaw > 180.0f) dyaw -= 360.0f;
+        while (dyaw < -180.0f) dyaw += 360.0f;
+        g_freeYaw += dyaw;
+        g_freePitch = std::clamp(g_freePitch + (snapshot.self.pitch - g_bodyPitch), -89.9f, 89.9f);
+    }
     (void)tick;
 
     if (!env) {
@@ -346,7 +376,19 @@ void updateFreecam(JNIEnv* env) {
         if (standClass && ctor && world) {
             jobject local = env->NewObject(standClass, ctor, world, g_freePosition.x, g_freePosition.y, g_freePosition.z);
             if (env->ExceptionCheck()) { env->ExceptionClear(); local = nullptr; }
-            if (local) { camEntity = env->NewGlobalRef(local); env->DeleteLocalRef(local); }
+            if (local) {
+                g_camEntity = env->NewGlobalRef(local);
+                env->DeleteLocalRef(local);
+                static jmethodID setInvisible = nullptr;
+                static jmethodID setNoGravity = nullptr;
+                if (!setInvisible) {
+                    setInvisible = java().method(game().ids().entityClass, kEntitySetInvisible);
+                    setNoGravity = java().method(game().ids().entityClass, kEntitySetNoGravity);
+                }
+                if (setInvisible) env->CallVoidMethod(g_camEntity, setInvisible, JNI_TRUE);
+                if (setNoGravity) env->CallVoidMethod(g_camEntity, setNoGravity, JNI_TRUE);
+                env->ExceptionClear();
+            }
         }
         if (world) env->DeleteLocalRef(world);
     }
@@ -711,14 +753,15 @@ public:
     Freecam()
         : Module("Freecam", "Detached camera for recording", Category::Render, &client::settings().freecamEnabled) {}
     void onFrame(JNIEnv* env) override { updateFreecam(env); }
-    void onDisable(JNIEnv*) override {
+    void onDisable(JNIEnv* env) override {
+        releaseFreecam(env);
         TickHook::instance().setBlockCameraUpdate(false);
         g_freePositionValid = false;
     }
     bool hasSettings() const override { return true; }
     void drawSettings() override {
         sliderF("##speed", &client::settings().freecamSpeed, 0.2f, 5.0f, "speed %.2fx");
-        note("WASD / SPACE / SHIFT to fly, arrows to look");
+        note("mouse to look, WASD to fly, wheel changes speed");
     }
 };
 
@@ -850,6 +893,7 @@ void registerModules() {
     m.add<BaseFinder>();
     m.add<KillAura>();
     m.add<AimAssist>();
+    m.add<Reach>();
     m.add<SpearMacro>();
     m.add<AutoArmor>();
     m.add<LightFinder>();

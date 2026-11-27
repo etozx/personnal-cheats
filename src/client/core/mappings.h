@@ -106,6 +106,10 @@ inline constexpr MethodSpec kSetPitch{{"method_36457", "w", "setPitch"}, 1, 'V'}
 // Ticks the entity has existed; advances exactly once per client tick.
 inline constexpr FieldSpec kEntityAge{{"field_6012", "at", "age"}, false};
 inline constexpr MethodSpec kEntitySetPosition{{"method_5814", "a", "setPosition"}, 3, 'V'};
+inline constexpr MethodSpec kAttackCooldown{{"method_7264", "a", "getAttackCooldownProgress"}, 1, 'F'};
+inline constexpr MethodSpec kEntityAttack{{"method_7324", "a", "attack"}, 1, 'V'};
+inline constexpr MethodSpec kEntityIsOnGround{{"method_24828", "aZ", "isOnGround"}, 0, 'Z'};inline constexpr MethodSpec kEntitySetInvisible{{"method_5648", "a", "setInvisible"}, 1, 'V'};
+inline constexpr MethodSpec kEntitySetNoGravity{{"method_5875", "a", "setNoGravity"}, 1, 'V'};
 inline constexpr MethodSpec kSquaredDistanceTo{{"method_5858", "g", "squaredDistanceTo"}, 1, 'D'};
 
 // ------------------------------------------------------------ living entity

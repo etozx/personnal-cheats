@@ -342,6 +342,7 @@ void LightFinder::tickScan(JNIEnv* env, jobject world) {
                 empty = true;
             }
             if (empty) {
+                if (!chunk_ && key.score >= 0 && key.score < static_cast<int>(scores_.size())) ++scores_[key.score].unknown;
                 ++sectionCursor_;
                 VP_JNI_POP(env, nullptr);
                 continue;

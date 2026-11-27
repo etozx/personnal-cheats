@@ -1,4 +1,4 @@
-#include "client/features/rotations.h"
+﻿#include "client/features/rotations.h"
 
 #include "client/core/config.h"
 #include "client/core/game.h"
@@ -51,9 +51,25 @@ float snap(float value, float step) {
 
 void write(JNIEnv* env, float yaw, float pitch) {
     if (!env || !held || !g.ok) return;
-    const float step = client::settings().rotationStep;
-    env->CallVoidMethod(held, g.setYaw, static_cast<jfloat>(wrapYaw(snap(yaw, step))));
-    env->CallVoidMethod(held, g.setPitch, static_cast<jfloat>(snap(pitch, step)));
+    const client::Settings& s = client::settings();
+    float targetYaw = yaw;
+    float targetPitch = pitch;
+    if (s.smoothCam) {
+        float f = s.smoothCamAmount;
+        if (f < 0.05f) f = 0.05f;
+        if (f > 1.0f) f = 1.0f;
+        const float curYaw = env->CallFloatMethod(held, g.getYaw);
+        const float curPitch = env->CallFloatMethod(held, g.getPitch);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        } else {
+            targetYaw = curYaw + wrapYaw(yaw - curYaw) * f;
+            targetPitch = curPitch + (pitch - curPitch) * f;
+        }
+    }
+    const float step = s.rotationStep;
+    env->CallVoidMethod(held, g.setYaw, static_cast<jfloat>(wrapYaw(snap(targetYaw, step))));
+    env->CallVoidMethod(held, g.setPitch, static_cast<jfloat>(snap(targetPitch, step)));
 }
 
 } // namespace

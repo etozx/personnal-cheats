@@ -150,6 +150,10 @@ void loadConfig() {
         else if (is("aimassist.fov")) s.aimAssistFov = static_cast<float>(atof(value));
         else if (is("aimassist.smooth")) s.aimAssistSmooth = static_cast<float>(atof(value));
         else if (is("aimassist.pitch")) s.aimAssistPitchScale = static_cast<float>(atof(value));
+        else if (is("reach.enabled")) s.reachEnabled = readBool(value);
+        else if (is("reach.distance")) s.reachDistance = static_cast<float>(atof(value));
+        else if (is("reach.requireLook")) s.reachRequireLook = readBool(value);
+        else if (is("reach.swing")) s.reachSwing = readBool(value);
         else if (is("spear.enabled")) s.spearEnabled = readBool(value);
         else if (is("spear.range")) s.spearRange = static_cast<float>(atof(value));
         else if (is("spear.restore")) s.spearRestore = readBool(value);
@@ -289,6 +293,10 @@ void saveConfig() {
     fprintf(file, "aimassist.fov=%.1f\n", s.aimAssistFov);
     fprintf(file, "aimassist.smooth=%.2f\n", s.aimAssistSmooth);
     fprintf(file, "aimassist.pitch=%.2f\n", s.aimAssistPitchScale);
+    fprintf(file, "reach.enabled=%d\n", s.reachEnabled);
+    fprintf(file, "reach.distance=%.2f\n", s.reachDistance);
+    fprintf(file, "reach.requireLook=%d\n", s.reachRequireLook);
+    fprintf(file, "reach.swing=%d\n", s.reachSwing);
     fprintf(file, "spear.enabled=%d\n", s.spearEnabled);
     fprintf(file, "spear.range=%.1f\n", s.spearRange);
     fprintf(file, "spear.restore=%d\n", s.spearRestore);

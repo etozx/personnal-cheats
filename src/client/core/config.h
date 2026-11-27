@@ -21,6 +21,8 @@ struct Settings {
     bool freecamEnabled = false;
     float freecamSpeed = 1.0f;
     bool freecamScrollSpeed = true;
+    bool smoothCam = true;
+    float smoothCamAmount = 0.45f;
 
     // Automated Core Logic
     bool autoTotemEnabled = true;
@@ -110,10 +112,20 @@ struct Settings {
     float aimAssistFov = 90.0f;
     float aimAssistSmooth = 0.35f;
     float aimAssistPitchScale = 0.6f;
+    int aimAssistKey = 2;
+    bool aimAssistHold = true;
+    float aimAssistLockSmooth = 0.8f;
+    bool reachEnabled = false;
+    float reachDistance = 3.0f;
+    bool reachRequireLook = true;
+    bool reachSwing = true;
 
     // Weapon Slot Holding (SpearMacro)
     bool spearEnabled = false;
-    float spearRange = 4.0f;
+    float spearRange = 4.4f;
+    float spearMinRange = 2.2f;
+    bool spearAutoAttack = true;
+    bool spearSprintJump = true;
     bool spearRestore = true;
     char spearItems[256] = "trident,netherite_sword,diamond_sword,iron_sword,stone_sword,wooden_sword,golden_sword";
 

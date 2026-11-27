@@ -48,6 +48,7 @@ private:
         int score = 0;
         int count = 0;
         uint32_t types = 0;
+        int unknown = 0;
         int top = 0;
         int bottom = 0;
         int remaining = 0;

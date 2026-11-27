@@ -1,4 +1,4 @@
-#include "client/features/aimassist.h"
+﻿#include "client/features/aimassist.h"
 
 #include "client/core/config.h"
 #include "client/core/game.h"
@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+
+#include <windows.h>
 
 namespace vp::features {
 namespace {
@@ -159,7 +161,8 @@ void AimAssist::aimAt(JNIEnv* env, jobject player, jobject target, double distan
         return;
     }
 
-    const float smooth = std::clamp(s.aimAssistSmooth, 0.02f, 1.0f);
+    const float smooth = s.aimAssistHold ? std::clamp(s.aimAssistLockSmooth, 0.05f, 1.0f)
+                              : std::clamp(s.aimAssistSmooth, 0.02f, 1.0f);
     const float pitchScale = std::clamp(s.aimAssistPitchScale, 0.05f, 1.0f);
 
     const float yaw = currentYaw + wrapDegrees(wantedYaw - currentYaw) * smooth;
@@ -169,6 +172,11 @@ void AimAssist::aimAt(JNIEnv* env, jobject player, jobject target, double distan
 
 void AimAssist::onTick(JNIEnv* env) {
     if (!env || !resolveIds(env)) return;
+    const client::Settings& cs = client::settings();
+    if (cs.aimAssistHold && cs.aimAssistKey != 0 && (GetAsyncKeyState(cs.aimAssistKey) & 0x8000) == 0) {
+        rotations::reset(env);
+        return;
+    }
     jobject mc = game().mcObject();
     if (!mc) return;
     jobject player = env->GetObjectField(mc, g.player);
@@ -203,6 +211,22 @@ void AimAssist::drawSettings() {
     ImGui::SliderFloat("##aafov", &s.aimAssistFov, 10.0f, 180.0f, "fov %.0f deg");
     ImGui::SliderFloat("##aasmooth", &s.aimAssistSmooth, 0.02f, 1.0f, "smooth %.2f");
     ImGui::SliderFloat("##aapitch", &s.aimAssistPitchScale, 0.05f, 1.0f, "pitch %.2f");
+    ImGui::SliderFloat("##aalock", &s.aimAssistLockSmooth, 0.05f, 1.0f, "lock %.2f");
+    static bool capturing = false;
+    static const char* kNames[] = {nullptr, "LMB", "RMB", nullptr, "MMB", nullptr, nullptr, nullptr,
+                                   nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, "Shift"};
+    const char* name = (s.aimAssistKey >= 0 && s.aimAssistKey < 17) ? kNames[s.aimAssistKey] : nullptr;
+    char label[48];
+    if (s.aimAssistKey == 0) snprintf(label, sizeof(label), "key: always");
+    else if (name) snprintf(label, sizeof(label), "key: %s", name);
+    else snprintf(label, sizeof(label), "key: vk 0x%02X", s.aimAssistKey);
+    if (ImGui::Button(capturing ? "press a key..." : label, ImVec2(-1.0f, 0.0f))) capturing = true;
+    if (capturing) {
+        for (int vk = 1; vk < 256; ++vk) {
+            if (vk == VK_ESCAPE) continue;
+            if (GetAsyncKeyState(vk) & 0x8000) { s.aimAssistKey = vk; capturing = false; break; }
+        }
+    }
     ImGui::PopItemWidth();
     ImGui::Separator();
     ImGui::TextDisabled("%d locked", locks_);
