@@ -11,6 +11,7 @@
 #include "client/features/lightfinder.h"
 #include "client/features/spawnerfinder.h"
 #include "client/features/amethystfinder.h"
+#include "client/features/aimassist.h"
 #include "client/features/signfinder.h"
 #include "client/features/trackerfinder.h"
 #include "client/modules/module.h"
@@ -809,6 +810,7 @@ void registerModules() {
     m.add<XRay>();
     m.add<BaseFinder>();
     m.add<KillAura>();
+    m.add<AimAssist>();
     m.add<SpearMacro>();
     m.add<AutoArmor>();
     m.add<LightFinder>();

@@ -145,6 +145,11 @@ void loadConfig() {
         else if (is("killaura.maxtargets")) s.killAuraMaxTargets = atoi(value);
         else if (is("killaura.sort")) s.killAuraSort = atoi(value);
         else if (is("rotation.step")) s.rotationStep = static_cast<float>(atof(value));
+        else if (is("aimassist.enabled")) s.aimAssistEnabled = readBool(value);
+        else if (is("aimassist.range")) s.aimAssistRange = static_cast<float>(atof(value));
+        else if (is("aimassist.fov")) s.aimAssistFov = static_cast<float>(atof(value));
+        else if (is("aimassist.smooth")) s.aimAssistSmooth = static_cast<float>(atof(value));
+        else if (is("aimassist.pitch")) s.aimAssistPitchScale = static_cast<float>(atof(value));
         else if (is("spear.enabled")) s.spearEnabled = readBool(value);
         else if (is("spear.range")) s.spearRange = static_cast<float>(atof(value));
         else if (is("spear.restore")) s.spearRestore = readBool(value);
@@ -279,6 +284,11 @@ void saveConfig() {
     fprintf(file, "killaura.maxtargets=%d\n", s.killAuraMaxTargets);
     fprintf(file, "killaura.sort=%d\n", s.killAuraSort);
     fprintf(file, "rotation.step=%.2f\n", s.rotationStep);
+    fprintf(file, "aimassist.enabled=%d\n", s.aimAssistEnabled);
+    fprintf(file, "aimassist.range=%.1f\n", s.aimAssistRange);
+    fprintf(file, "aimassist.fov=%.1f\n", s.aimAssistFov);
+    fprintf(file, "aimassist.smooth=%.2f\n", s.aimAssistSmooth);
+    fprintf(file, "aimassist.pitch=%.2f\n", s.aimAssistPitchScale);
     fprintf(file, "spear.enabled=%d\n", s.spearEnabled);
     fprintf(file, "spear.range=%.1f\n", s.spearRange);
     fprintf(file, "spear.restore=%d\n", s.spearRestore);

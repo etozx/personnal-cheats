@@ -104,6 +104,13 @@ struct Settings {
     int killAuraSort = 0;
     float rotationStep = 0.15f;
 
+    // Aim Smoothing (AimAssist)
+    bool aimAssistEnabled = false;
+    float aimAssistRange = 4.5f;
+    float aimAssistFov = 90.0f;
+    float aimAssistSmooth = 0.35f;
+    float aimAssistPitchScale = 0.6f;
+
     // Weapon Slot Holding (SpearMacro)
     bool spearEnabled = false;
     float spearRange = 4.0f;
