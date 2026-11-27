@@ -1,4 +1,4 @@
-// Dev-only preview for the in-game enhancer menu.
+﻿// Dev-only preview for the in-game enhancer menu.
 //
 // The overlay normally needs a live JVM, which makes theme work impossible to
 // look at without a game session. This target renders the real menu::draw over
@@ -34,7 +34,7 @@ constexpr int kHeight = 800;
 
 // ---------------------------------------------------------------- stub state
 std::vector<std::string> g_modules{"ESP", "Auto totem", "Finder"};
-std::vector<std::string> g_found{"diamond_pickaxe · 34 m", "enchanted_golden_apple · 12 m"};
+std::vector<std::string> g_found{"diamond_pickaxe Â· 34 m", "enchanted_golden_apple Â· 12 m"};
 
 } // namespace
 
@@ -96,12 +96,22 @@ void registerDemoModules() {
     m.add<DemoModule>("AutoTotem", Category::Combat, &s.autoTotemEnabled, true);
     m.add<DemoModule>("AutoTool", Category::Player, &s.autoToolEnabled, true);
     m.add<DemoModule>("FastPlace", Category::Player, &s.fastPlaceEnabled, false);
-    m.add<DemoModule>("AntiAFK", Category::Player, &s.afkEnabled, true);
     m.add<DemoModule>("ESP", Category::Render, &s.espEnabled, true);
     m.add<DemoModule>("ItemFinder", Category::Render, &s.finderEnabled, true);
     m.add<DemoModule>("Freecam", Category::Render, &s.freecamEnabled, true);
     m.add<DemoModule>("NameProtect", Category::Render, &s.nameHiderEnabled, true);
     m.add<DemoModule>("Scaffold", Category::World, &s.scaffoldEnabled, true);
+    m.add<DemoModule>("XRay", Category::Render, &s.xrayEnabled, true);
+    m.add<DemoModule>("BaseFinder", Category::World, &s.baseFinderEnabled, true);
+    m.add<DemoModule>("LightFinder", Category::World, &s.lightFinderEnabled, true);
+    m.add<DemoModule>("SpawnerFinder", Category::World, &s.spawnerFinderEnabled, true);
+    m.add<DemoModule>("AmethystFinder", Category::World, &s.amethystFinderEnabled, true);
+    m.add<DemoModule>("SignFinder", Category::World, &s.signFinderEnabled, true);
+    m.add<DemoModule>("TrackerFinder", Category::World, &s.trackerFinderEnabled, true);
+    m.add<DemoModule>("KillAura", Category::Combat, &s.killAuraEnabled, true);
+    m.add<DemoModule>("AimAssist", Category::Combat, &s.aimAssistEnabled, true);
+    m.add<DemoModule>("SpearMacro", Category::Combat, &s.spearEnabled, true);
+    m.add<DemoModule>("AutoArmor", Category::Player, &s.autoArmorEnabled, true);
     m.add<DemoModule>("ClickGUI", Category::Client, nullptr, true);
 }
 

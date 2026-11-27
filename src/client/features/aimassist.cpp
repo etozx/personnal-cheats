@@ -86,7 +86,7 @@ bool AimAssist::pickTarget(JNIEnv* env, jobject world, jobject player, jobject& 
         return false;
     }
 
-    VP_JNI_PUSH(env, 128);
+    VP_JNI_PUSH(env, 512);
     jobject list = env->CallObjectMethod(world, g.getPlayers);
     const jint count = list && !env->ExceptionCheck() ? env->CallIntMethod(list, g.listSize) : 0;
     if (env->ExceptionCheck()) env->ExceptionClear();
@@ -100,8 +100,8 @@ bool AimAssist::pickTarget(JNIEnv* env, jobject world, jobject player, jobject& 
             env->ExceptionClear();
             break;
         }
-        if (!entity || env->IsSameObject(entity, player)) continue;
-        if (env->CallBooleanMethod(entity, g.isAlive) != JNI_TRUE) {
+        if (!entity || env->IsSameObject(entity, player)) { if (entity) env->DeleteLocalRef(entity); continue; }
+        if (env->CallBooleanMethod(entity, g.isAlive) != JNI_TRUE) { if (entity) env->DeleteLocalRef(entity);
             if (env->ExceptionCheck()) env->ExceptionClear();
             continue;
         }
@@ -113,11 +113,11 @@ bool AimAssist::pickTarget(JNIEnv* env, jobject world, jobject player, jobject& 
             env->ExceptionClear();
             continue;
         }
-        if (distance > range) continue;
+        if (distance > range) { env->DeleteLocalRef(entity); continue; }
 
         const float targetYaw =
             static_cast<float>(std::atan2(dz, dx) * 180.0 / 3.14159265358979) - 90.0f;
-        if (std::fabs(wrapDegrees(targetYaw - currentYaw)) > halfFov) continue;
+        if (std::fabs(wrapDegrees(targetYaw - currentYaw)) > halfFov) { env->DeleteLocalRef(entity); continue; }
 
         if (distance < best) {
             best = distance;

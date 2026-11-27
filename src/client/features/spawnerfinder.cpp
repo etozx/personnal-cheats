@@ -1,4 +1,4 @@
-#include "client/features/spawnerfinder.h"
+﻿#include "client/features/spawnerfinder.h"
 
 #include "client/core/config.h"
 #include "client/core/game.h"
@@ -176,7 +176,7 @@ void SpawnerFinder::tickScan(JNIEnv* env, jobject world) {
             break;
         }
         const auto chunkPos = chunks_[cursor_++];
-        VP_JNI_PUSH(env, 128);
+        VP_JNI_PUSH(env, 512);
 
         const bool loaded = env->CallBooleanMethod(world, g.isChunkLoaded, chunkPos.first, chunkPos.second) == JNI_TRUE;
         jobject chunk = loaded && !env->ExceptionCheck()
@@ -202,28 +202,19 @@ void SpawnerFinder::tickScan(JNIEnv* env, jobject world) {
         }
 
         int guard = 0;
-        while (iterator && guard++ < 4096 &&
-               env->CallBooleanMethod(iterator, g.iterHasNext) == JNI_TRUE) {
-            jobject entity = env->CallObjectMethod(iterator, g.iterNext);
-            if (env->ExceptionCheck()) {
-                env->ExceptionClear();
-                break;
-            }
-            if (!entity) continue;
-
+        auto visit = [&](jobject entity) {
             jobject pos = env->CallObjectMethod(entity, g.bePos);
             if (env->ExceptionCheck() || !pos) {
                 env->ExceptionClear();
-                continue;
+                return;
             }
             const jint x = env->CallIntMethod(pos, g.vx);
             const jint y = env->CallIntMethod(pos, g.vy);
             const jint z = env->CallIntMethod(pos, g.vz);
             if (env->ExceptionCheck()) {
                 env->ExceptionClear();
-                continue;
+                return;
             }
-
             jobject blockPos = env->CallStaticObjectMethod(blockPosClass_, g.blockPosOfFloored,
                                                            static_cast<jdouble>(x) + 0.5,
                                                            static_cast<jdouble>(y) + 0.5,
@@ -254,6 +245,28 @@ void SpawnerFinder::tickScan(JNIEnv* env, jobject world) {
                 }
                 if (!duplicate) found_.push_back(Node{x, y, z, trial});
             }
+        };
+
+        while (iterator && guard++ < 4096) {
+            VP_JNI_PUSH(env, 16);
+            const bool hasNext = env->CallBooleanMethod(iterator, g.iterHasNext) == JNI_TRUE;
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                VP_JNI_POP(env, nullptr);
+                break;
+            }
+            if (!hasNext) {
+                VP_JNI_POP(env, nullptr);
+                break;
+            }
+            jobject entity = env->CallObjectMethod(iterator, g.iterNext);
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                VP_JNI_POP(env, nullptr);
+                break;
+            }
+            if (entity) visit(entity);
+            VP_JNI_POP(env, nullptr);
         }
         VP_JNI_POP(env, nullptr);
     }

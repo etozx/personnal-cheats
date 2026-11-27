@@ -180,8 +180,8 @@ void drawModule(Module& module, float width) {
         ImGui::EndGroup();
         const float end = ImGui::GetItemRectMax().y + S(8.0f);
         drawList->ChannelsSetCurrent(kLayerSettings);
-        drawList->AddRectFilled(start, ImVec2(start.x + width, end), theme::alpha(IM_COL32_BLACK, 0.38f));
-        drawList->AddRectFilled(start, ImVec2(start.x + S(2.0f), end), theme::alpha(accent(), 0.7f));
+        drawList->AddRectFilled(ImVec2(start.x + S(2.0f), start.y), ImVec2(start.x + width - S(2.0f), end), theme::alpha(IM_COL32_BLACK, 0.38f), S(6.0f));
+        drawList->AddRectFilled(ImVec2(start.x + S(2.0f), start.y + S(3.0f)), ImVec2(start.x + S(4.0f), end - S(3.0f)), theme::alpha(accent(), 0.7f), S(1.5f));
         drawList->ChannelsSetCurrent(kLayerContent);
         ImGui::SetCursorScreenPos(ImVec2(start.x, end));
     }
@@ -254,7 +254,7 @@ void drawCategory(Category category, const std::vector<Module*>& modules, ImVec2
     const ImVec2 end(origin.x + width, ImGui::GetCursorScreenPos().y);
     drawList->ChannelsSetCurrent(kLayerPanel);
     const ImVec2 bottom(end.x, column.open ? end.y : origin.y + header);
-    const float round = S(7.0f);
+    const float round = S(10.0f);
     // drop shadow, body, header, accent underline, hairline border
     drawList->AddRectFilled(ImVec2(origin.x + S(2.0f), origin.y + S(4.0f)), ImVec2(bottom.x + S(2.0f), bottom.y + S(5.0f)),
                             theme::alpha(IM_COL32_BLACK, 0.35f), round);
@@ -265,7 +265,7 @@ void drawCategory(Category category, const std::vector<Module*>& modules, ImVec2
         drawList->AddRectFilled(ImVec2(origin.x, origin.y + header - S(2.0f)), ImVec2(end.x, origin.y + header),
                                 theme::alpha(accent(), 0.95f));
     }
-    drawList->AddRect(origin, bottom, theme::alpha(IM_COL32_WHITE, 0.07f), round);
+    drawList->AddRect(origin, bottom, theme::alpha(IM_COL32_WHITE, 0.10f), round);
     drawList->ChannelsMerge();
     ImGui::End();
 }

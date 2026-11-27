@@ -130,7 +130,7 @@ void KillAura::onTick(JNIEnv* env) {
     rotations::begin(env, player);
     if (!s.killAuraRotate) rotations::reset(env);
 
-    VP_JNI_PUSH(env, 96);
+    VP_JNI_PUSH(env, 512);
     jobject list = env->CallObjectMethod(world, g.getPlayers);
     const jint count = list && !env->ExceptionCheck() ? env->CallIntMethod(list, g.listSize) : 0;
     if (env->ExceptionCheck()) env->ExceptionClear();
@@ -151,8 +151,8 @@ void KillAura::onTick(JNIEnv* env) {
             break;
         }
         if (!entity) continue;
-        if (env->IsSameObject(entity, player)) continue;
-        if (env->CallBooleanMethod(entity, g.isAlive) != JNI_TRUE) {
+        if (env->IsSameObject(entity, player)) { env->DeleteLocalRef(entity); continue; }
+        if (env->CallBooleanMethod(entity, g.isAlive) != JNI_TRUE) { env->DeleteLocalRef(entity);
             if (env->ExceptionCheck()) env->ExceptionClear();
             continue;
         }
@@ -160,7 +160,7 @@ void KillAura::onTick(JNIEnv* env) {
         const double dy = env->CallDoubleMethod(entity, g.getY) - self.y;
         const double dz = env->CallDoubleMethod(entity, g.getZ) - self.z;
         const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-        if (distance > range) continue;
+        if (distance > range) { env->DeleteLocalRef(entity); continue; }
         Candidate candidate;
         candidate.entity = entity;
         candidate.distance = distance;

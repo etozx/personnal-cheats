@@ -147,7 +147,7 @@ void SpearMacro::rebuildItems(JNIEnv* env) {
 }
 
 bool SpearMacro::enemyNear(JNIEnv* env, jobject world, jobject player, double range) {
-    VP_JNI_PUSH(env, 96);
+    VP_JNI_PUSH(env, 512);
     jobject list = env->CallObjectMethod(world, g.getPlayers);
     const jint count = list && !env->ExceptionCheck() ? env->CallIntMethod(list, g.listSize) : 0;
     if (env->ExceptionCheck()) env->ExceptionClear();
@@ -160,7 +160,7 @@ bool SpearMacro::enemyNear(JNIEnv* env, jobject world, jobject player, double ra
             break;
         }
         if (!entity) continue;
-        if (env->IsSameObject(entity, player)) continue;
+        if (env->IsSameObject(entity, player)) { env->DeleteLocalRef(entity); continue; }
         const double dx = env->CallDoubleMethod(entity, g.getX) - self.x;
         const double dy = env->CallDoubleMethod(entity, g.getY) - self.y;
         const double dz = env->CallDoubleMethod(entity, g.getZ) - self.z;
