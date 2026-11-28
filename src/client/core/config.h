@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 namespace vp::client {
 
@@ -62,6 +62,12 @@ struct Settings {
     int fastPlaceInterval = 1;      
     bool scaffoldEnabled = false;
     bool scaffoldSwing = true;
+
+    // Fall Damage Suppression (NoFall)
+    bool nofallEnabled = false;
+    bool nofallGuardElytra = true;
+    bool nofallOnlyDescending = true;
+    float nofallMinFall = 2.9f;
 
     // Graphical Render Vectors
     bool schematicEnabled = false;

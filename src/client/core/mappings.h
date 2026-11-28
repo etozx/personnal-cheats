@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 // Minecraft 1.21.11 symbol table.
 //
@@ -109,6 +109,8 @@ inline constexpr MethodSpec kEntitySetPosition{{"method_5814", "a", "setPosition
 inline constexpr MethodSpec kAttackCooldown{{"method_7264", "a", "getAttackCooldownProgress"}, 1, 'F'};
 inline constexpr MethodSpec kEntityAttack{{"method_7324", "a", "attack"}, 1, 'V'};
 inline constexpr MethodSpec kEntityIsOnGround{{"method_24828", "aZ", "isOnGround"}, 0, 'Z'};inline constexpr MethodSpec kEntitySetInvisible{{"method_5648", "a", "setInvisible"}, 1, 'V'};
+inline constexpr FieldSpec kFieldOnGround{{"field_1624", "onGround", "onGround"}, false};
+inline constexpr FieldSpec kFieldFallDistance{{"field_1623", "fallDistance", "fallDistance"}, false};
 inline constexpr MethodSpec kEntitySetNoGravity{{"method_5875", "a", "setNoGravity"}, 1, 'V'};
 inline constexpr MethodSpec kSquaredDistanceTo{{"method_5858", "g", "squaredDistanceTo"}, 1, 'D'};
 

@@ -1,4 +1,4 @@
-﻿#include "client/features/features.h"
+#include "client/features/features.h"
 #include "client/features/blockesp.h"
 #include "client/features/finder.h"
 #include "client/features/schematic.h"
@@ -835,6 +835,24 @@ public:
     }
 };
 
+// ---------------------------------------------------------------- movement
+// NoFall claims ground while descending, so the server clears its own fall
+// distance before any damage is applied. Client-side flag only, nothing moves.
+class NoFall final : public Module {
+public:
+    NoFall()
+        : Module("NoFall", "Cancels fall damage", Category::Movement, &client::settings().nofallEnabled) {}
+    void onTick(JNIEnv* env) override { world::tickNoFall(env); }
+    bool hasSettings() const override { return true; }
+    void drawSettings() override {
+        client::Settings& s = client::settings();
+        sliderF("##minfall", &s.nofallMinFall, 1.5f, 6.0f, "from %.1f blocks");
+        ImGui::Checkbox("Descending only", &s.nofallOnlyDescending);
+        ImGui::Checkbox("Skip while gliding", &s.nofallGuardElytra);
+        note("claims ground, never moves you");
+    }
+};
+
 // ------------------------------------------------------------------ client
 class ClickGui final : public Module {
 public:
@@ -903,6 +921,7 @@ void registerModules() {
     m.add<TrackerFinder>();
     m.add<Scaffold>();
     m.add<Flight>();
+    m.add<NoFall>();
     m.add<ClickGui>();
     vp::logf("[modules] %d registered", static_cast<int>(m.all().size()));
 }
@@ -1122,7 +1141,7 @@ std::vector<std::string> foundItems() {
     std::vector<std::string> lines;
     for (const FinderEntry& entry : finderEntries()) {
         char line[192];
-        snprintf(line, sizeof(line), "%dx %s  Â·  %s  Â·  %.0fm", entry.count, entry.name.c_str(),
+        snprintf(line, sizeof(line), "%dx %s  Ãƒâ€šÃ‚Â·  %s  Ãƒâ€šÃ‚Â·  %.0fm", entry.count, entry.name.c_str(),
                  findSourceLabel(entry.source), entry.distance);
         lines.emplace_back(line);
         if (lines.size() >= 8) {

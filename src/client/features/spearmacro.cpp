@@ -1,4 +1,4 @@
-﻿#include "client/features/spearmacro.h"
+#include "client/features/spearmacro.h"
 
 #include "client/core/config.h"
 #include "client/core/game.h"
@@ -171,9 +171,9 @@ double SpearMacro::nearestEnemy(JNIEnv* env, jobject world, jobject player, doub
         const double dx = env->CallDoubleMethod(entity, g.getX) - self.x;
         const double dy = env->CallDoubleMethod(entity, g.getY) - self.y;
         const double dz = env->CallDoubleMethod(entity, g.getZ) - self.z;
-        env->DeleteLocalRef(entity);
         if (env->ExceptionCheck()) {
             env->ExceptionClear();
+            env->DeleteLocalRef(entity);
             continue;
         }
         const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
@@ -182,6 +182,7 @@ double SpearMacro::nearestEnemy(JNIEnv* env, jobject world, jobject player, doub
             if (out) env->DeleteGlobalRef(out);
             out = env->NewGlobalRef(entity);
         }
+        env->DeleteLocalRef(entity);
     }
     VP_JNI_POP(env, nullptr);
     return best;
@@ -240,7 +241,9 @@ void SpearMacro::onTick(JNIEnv* env) {
                     }
                 }
                 if (env->ExceptionCheck()) env->ExceptionClear();
+                if (item) env->DeleteLocalRef(item);
             }
+            env->DeleteLocalRef(stack);
         }
     }
 

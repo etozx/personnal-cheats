@@ -1,4 +1,4 @@
-﻿// AutoTool, FastPlace and Scaffold.
+// AutoTool, FastPlace and Scaffold.
 //
 // None of these builds a packet. They call the same client methods a player's
 // input would (setSelectedSlot, interactBlock) or change client-side state the
@@ -42,6 +42,9 @@ struct Ids {
     jobject dir[6] = {};  // DOWN, UP, NORTH, SOUTH, WEST, EAST
     jfieldID currentHandler = nullptr;
     jfieldID playerHandler = nullptr;
+    jfieldID onGroundField = nullptr;
+    jfieldID fallDistance = nullptr;
+    jmethodID velocity = nullptr;
     bool resolved = false;
 };
 
@@ -115,9 +118,13 @@ bool resolve(JNIEnv* env) {
     g.currentHandler = j.field(ids.playerClass, kFieldCurrentScreenHandler);
     g.playerHandler = j.field(ids.playerClass, kFieldPlayerScreenHandler);
 
+    g.onGroundField = j.field(ids.entityClass, kFieldOnGround);
+    g.fallDistance = j.field(ids.entityClass, kFieldFallDistance);
+    g.velocity = j.method(ids.entityClass, kEntityGetVelocity);
     bool dirs = true;
     for (jobject d : g.dir) dirs = dirs && d;
-    g.resolved = g.itemUseCooldown && g.breakingBlock && g.breakingPos && g.interactBlock && g.getBlockState &&
+    g.resolved = g.onGroundField && g.fallDistance && g.velocity &&
+                 g.itemUseCooldown && g.breakingBlock && g.breakingPos && g.interactBlock && g.getBlockState &&
                  g.isReplaceable && g.miningSpeed && g.setSelectedSlot && g.getSelectedSlot && g.ofFloored &&
                  g.vec3dCtor && g.blockHitCtor && g.blockItem && g.mainHand && dirs && ids.listGet &&
                  ids.fInventoryMain && ids.getInventory && ids.getMainHand && ids.itemGetItem;
@@ -310,6 +317,46 @@ void scaffold(JNIEnv* env, jobject player, jobject world) {
     }
 }
 
+// ---------------------------------------------------------------- NoFall
+void noFall(JNIEnv* env, jobject player) {
+    // Only the client-side onGround flag is written. The server reads that flag
+    // from the position packet and clears its own fall distance whenever it is set,
+    // so damage never accrues - no position, velocity or packet timing change.
+    const client::Settings& s = client::settings();
+    if (!g.onGroundField || !g.fallDistance || !g.velocity) {
+        return;
+    }
+    if (env->GetBooleanField(player, g.onGroundField) == JNI_TRUE) {
+        return;
+    }
+    const float fall = env->GetFloatField(player, g.fallDistance);
+    if (fall <= s.nofallMinFall) {
+        return;
+    }
+    jobject velocity = env->CallObjectMethod(player, g.velocity);
+    if (failed(env) || !velocity) {
+        return;
+    }
+    const double vx = env->GetDoubleField(velocity, kVec3dX);
+    const double vy = env->GetDoubleField(velocity, kVec3dY);
+    const double vz = env->GetDoubleField(velocity, kVec3dZ);
+    env->DeleteLocalRef(velocity);
+    if (failed(env)) {
+        return;
+    }
+    // Rising: the server has not started the fall yet, so claiming ground now
+    // would only make the landing look short.
+    if (s.nofallOnlyDescending && vy >= 0.0) {
+        return;
+    }
+    // Gliding ends the moment onGround goes true, so leave elytra alone. A dive
+    // is both falling and fast, and only horizontal speed tells them apart.
+    if (s.nofallGuardElytra && (vx * vx + vz * vz) > 0.16) {
+        return;
+    }
+    env->SetBooleanField(player, g.onGroundField, JNI_TRUE);
+}
+
 } // namespace
 
 namespace {
@@ -351,6 +398,10 @@ void tickScaffold(JNIEnv* env) {
             scaffold(env, player, world);
         }
     });
+}
+
+void tickNoFall(JNIEnv* env) {
+    withPlayer(env, [&](jobject player, jobject) { noFall(env, player); });
 }
 
 } // namespace vp::features::world

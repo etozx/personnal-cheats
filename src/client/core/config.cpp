@@ -1,4 +1,4 @@
-﻿#include "client/core/config.h"
+#include "client/core/config.h"
 
 #include "client/modules/module.h"
 #include "shared/log.h"
@@ -112,6 +112,10 @@ void loadConfig() {
         else if (is("fastplace.enabled")) s.fastPlaceEnabled = readBool(value);
         else if (is("scaffold.enabled")) s.scaffoldEnabled = readBool(value);
         else if (is("scaffold.swing")) s.scaffoldSwing = readBool(value);
+        else if (is("nofall.enabled")) s.nofallEnabled = readBool(value);
+        else if (is("nofall.guardElytra")) s.nofallGuardElytra = readBool(value);
+        else if (is("nofall.onlyDescending")) s.nofallOnlyDescending = readBool(value);
+        else if (is("nofall.minFall")) s.nofallMinFall = static_cast<float>(atof(value));
         else if (is("flight.enabled")) s.flightEnabled = readBool(value);
         else if (is("schematic.enabled")) s.schematicEnabled = readBool(value);
         else if (is("blockesp.enabled")) s.blockEspEnabled = readBool(value);
@@ -250,6 +254,10 @@ void saveConfig() {
     
     fprintf(file, "scaffold.enabled=%d\n", s.scaffoldEnabled);
     fprintf(file, "scaffold.swing=%d\n", s.scaffoldSwing);
+    fprintf(file, "nofall.enabled=%d\n", s.nofallEnabled);
+    fprintf(file, "nofall.guardElytra=%d\n", s.nofallGuardElytra);
+    fprintf(file, "nofall.onlyDescending=%d\n", s.nofallOnlyDescending);
+    fprintf(file, "nofall.minFall=%.2f\n", s.nofallMinFall);
     
     fprintf(file, "flight.enabled=%d\n", s.flightEnabled);
     fprintf(file, "flight.speed=%.2f\n", s.flightSpeed);

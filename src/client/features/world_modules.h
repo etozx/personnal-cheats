@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <jni.h>
 
@@ -11,6 +11,7 @@ namespace vp::features::world {
 void tickFastPlace(JNIEnv* env);
 void tickAutoTool(JNIEnv* env);
 void tickScaffold(JNIEnv* env);
+void tickNoFall(JNIEnv* env);
 
 // Forget the slot AutoTool switched away from (module disabled).
 void resetAutoTool();
