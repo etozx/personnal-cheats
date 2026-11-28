@@ -7,6 +7,7 @@
 #include <commdlg.h>
 
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <ctime>
 #include <filesystem>
@@ -23,7 +24,7 @@
 #include <thread>
 
 #include "imgui.h"
-#include "imgui_internal.h"
+#include "imgui_internal.h"  // DisabledStackSize, so a disabled button shows no hover
 #include "imgui_impl_opengl3.h"
 #include "imgui_impl_win32.h"
 
@@ -259,6 +260,536 @@ std::vector<std::string> activity() {
     return {g_activity.begin(), g_activity.end()};
 }
 
+std::string lowerText(std::string text) {
+    for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return text;
+}
+
+long long fileTime(const std::wstring& path) {
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) return 0;
+    ULARGE_INTEGER value{};
+    value.LowPart = data.ftLastWriteTime.dwLowDateTime;
+    value.HighPart = data.ftLastWriteTime.dwHighDateTime;
+    return static_cast<long long>((value.QuadPart - 116444736000000000ULL) / 10000000ULL);
+}
+
+std::string shortDate(long long when) {
+    if (when <= 0) return "";
+    const std::time_t t = static_cast<std::time_t>(when);
+    std::tm local{};
+    localtime_s(&local, &t);
+    char text[32];
+    std::strftime(text, sizeof(text), "%d %b, %H:%M", &local);
+    return text;
+}
+
+std::wstring minecraftFolder() {
+    wchar_t* roaming = nullptr;
+    std::wstring folder;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming))) {
+        folder = std::wstring(roaming) + L"\\.minecraft";
+        CoTaskMemFree(roaming);
+    }
+    return folder;
+}
+
+// ---------------------------------------------------------------- features
+// Read-only view of the client's config.ini: the client owns that file, the
+// loader never writes it.
+struct ModuleInfo {
+    const char* key;  // prefix in config.ini
+    const char* name;
+    const char* category;
+    const char* description;
+};
+constexpr ModuleInfo kModules[] = {
+    {"killaura", "KillAura", "Combat", "Attacks nearby players with snapped rotations"},
+    {"aimassist", "AimAssist", "Combat", "Eases your view onto the nearest target in a cone"},
+    {"reach", "Reach", "Combat", "Attacks past the client's 3.0 reach gate"},
+    {"totem", "AutoTotem", "Combat", "Keeps a totem in the offhand"},
+    {"spear", "SpearMacro", "Combat", "Holds your weapon slot while a target is in reach"},
+    {"mace", "MaceSmash", "Combat", "Swaps to the mace and smashes on impact"},
+    {"flight", "Flight", "Movement", "Hover; jump / sneak to rise and sink"},
+    {"nofall", "NoFall", "Movement", "Cancels fall damage"},
+    {"esp", "ESP", "Render", "Player boxes, health, names and tracers"},
+    {"finder", "ItemFinder", "Render", "Finds drops, containers, frames and stands"},
+    {"freecam", "Freecam", "Render", "Detached camera for recording"},
+    {"hider", "NameProtect", "Render", "Covers nametags for streaming"},
+    {"xray", "XRay", "Render", "Ores through walls, optional cave filter"},
+    {"blockesp", "BlockESP", "Render", "Highlights chosen blocks through walls"},
+    {"autotool", "AutoTool", "Player", "Switches to the fastest tool while mining"},
+    {"fastplace", "FastPlace", "Player", "Place or use once per tick while held"},
+    {"afk", "AntiAFK", "Player", "Swings, micro-rotates and hops to stay active"},
+    {"autoarmor", "AutoArmor", "Player", "Equips the best armour in your inventory"},
+    {"scaffold", "Scaffold", "World", "Places the held block under your feet"},
+    {"schematic", "Schematic", "World", "Wireframe blueprint to build by hand"},
+    {"basefinder", "BaseFinder", "World", "Scores chunks by player-placed evidence"},
+    {"lightfinder", "LightFinder", "World", "Player-placed light underground"},
+    {"spawnerfinder", "SpawnerFinder", "World", "Spawner piles through walls"},
+    {"amethystfinder", "AmethystFinder", "World", "Amethyst clusters under bases"},
+    {"signfinder", "SignFinder", "World", "Placed signs underground"},
+    {"trackerfinder", "TrackerFinder", "World", "SignalSMP tracker structures"},
+};
+constexpr int kModuleCount = static_cast<int>(sizeof(kModules) / sizeof(kModules[0]));
+
+struct ModuleState {
+    bool known = false;
+    bool enabled = false;
+    int settings = 0;
+    int bind = 0;
+};
+ModuleState g_moduleState[kModuleCount];
+bool g_configFound = false;
+long long g_configTime = 0;
+double g_configRead = -100.0;
+
+void readClientConfig() {
+    for (auto& state : g_moduleState) state = ModuleState{};
+    const std::wstring path = vesperFolder() + L"\\config.ini";
+    std::ifstream file{std::filesystem::path(path)};
+    g_configFound = file.good();
+    g_configTime = fileTime(path);
+    std::string line;
+    while (std::getline(file, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t eq = line.find('=');
+        const size_t dot = line.find('.');
+        if (eq == std::string::npos || dot == std::string::npos || dot > eq) continue;
+        const std::string prefix = line.substr(0, dot);
+        const std::string field = line.substr(dot + 1, eq - dot - 1);
+        const std::string value = line.substr(eq + 1);
+        for (int i = 0; i < kModuleCount; ++i) {
+            if (prefix == "bind" && lowerText(field) == lowerText(kModules[i].name)) {
+                g_moduleState[i].bind = std::atoi(value.c_str());
+            } else if (prefix == kModules[i].key) {
+                g_moduleState[i].known = true;
+                if (field == "enabled") g_moduleState[i].enabled = value == "1";
+                else ++g_moduleState[i].settings;
+            }
+        }
+    }
+}
+
+std::string keyName(int vk) {
+    if (vk <= 0) return "";
+    UINT scan = MapVirtualKeyA(static_cast<UINT>(vk), MAPVK_VK_TO_VSC);
+    switch (vk) {  // extended keys need the extended bit for a readable name
+    case VK_PRIOR: case VK_NEXT: case VK_END: case VK_HOME: case VK_INSERT: case VK_DELETE:
+    case VK_LEFT: case VK_RIGHT: case VK_UP: case VK_DOWN: scan |= 0x100; break;
+    default: break;
+    }
+    char name[64] = {};
+    if (GetKeyNameTextA(static_cast<LONG>(scan << 16), name, sizeof(name)) > 0) return name;
+    return "key " + std::to_string(vk);
+}
+
+// ---------------------------------------------------------------- update log
+struct Change {
+    int kind;  // 0 new, 1 fix, 2 ui
+    const char* text;
+};
+struct Release {
+    const char* version;
+    const char* date;
+    const char* title;
+    std::vector<Change> changes;
+};
+
+const std::vector<Release>& releases() {
+    static const std::vector<Release> list = {
+        {"v2.1", "28 Nov", "Loader sections",
+         {{0, "Features section: every module, on/off state, settings count and key bind from config.ini"},
+          {0, "Update log section (this page)"},
+          {0, "Audit log: JVM crash dumps, Minecraft crash reports and client errors with explanations"},
+          {2, "Redesigned loader: stepper, status ring, keycap footer, cleaner cards"},
+          {1, "Separators no longer show as garbled characters"}}},
+        {"v2.0", "28 Nov", "Rotations and the loader splash",
+         {{1, "Rotations converge on target; Reach uses the interaction manager"},
+          {0, "Loader splash screen, licence key field and window icon"},
+          {2, "Esper restyle; ESP focus caps"}}},
+        {"v1.9", "27 Nov", "Freecam, finders and new movement",
+         {{0, "NoFall module"},
+          {0, "MaceSmash settings"},
+          {0, "Freecam: mouse look, hidden stand, speed wheel, camera restore"},
+          {0, "Finders: type-aware scoring, depth bonus, detailed labels"},
+          {1, "Finders: withheld chunks read as unknown, not sparse"},
+          {1, "NoFall reads velocity from resolved field ids"},
+          {1, "SpearMacro: slot-scan locals freed, nearest enemy order fixed"},
+          {1, "SpawnerFinder: balanced JNI frame per entity"},
+          {2, "Menu key moved to PAGE UP for freecam; ClickGUI split highlight repaired"}}},
+        {"v1.8", "26 Nov", "Combat and world finders",
+         {{0, "KillAura with sorted targets and silent rotations"},
+          {0, "AimAssist with FOV-gated smoothed lock"},
+          {0, "AutoArmor, SpearMacro"},
+          {0, "XRay with cave filter, BaseFinder with probability overlay"},
+          {0, "Spawner, Light, Amethyst, Sign and Tracker finders"},
+          {2, "ClickGUI taller rows; loader card depth and rail gradient"},
+          {1, "Accent buttons: flat gradient and invisible sheen fixed"}}},
+    };
+    return list;
+}
+
+// ---------------------------------------------------------------- audit log
+enum class Severity { Crash, Error, Warning };
+
+struct AuditEntry {
+    Severity severity = Severity::Error;
+    long long when = 0;        // for sorting
+    std::string stamp;         // what to show as the time
+    std::string source;        // "JVM crash", "Crash report", "client.log"...
+    std::string title;
+    std::string detail;        // the line that says what failed
+    std::string frame;         // where it failed, when known
+    std::vector<std::string> trace;
+    std::wstring file;
+    int count = 1;
+};
+
+struct Explanation {
+    const char* what;
+    const char* why;
+    const char* fix;
+};
+
+std::vector<AuditEntry> g_audit;
+double g_auditScan = -100.0;
+
+std::vector<std::wstring> newestFiles(const std::wstring& dir, const wchar_t* prefix, const wchar_t* ext, size_t limit) {
+    std::vector<std::pair<long long, std::wstring>> found;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        if (!it->is_regular_file(ec)) continue;
+        const std::wstring name = it->path().filename().wstring();
+        if (name.rfind(prefix, 0) != 0 || name.size() < wcslen(ext) ||
+            name.compare(name.size() - wcslen(ext), wcslen(ext), ext) != 0) {
+            continue;
+        }
+        found.emplace_back(fileTime(it->path().wstring()), it->path().wstring());
+    }
+    std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<std::wstring> out;
+    for (size_t i = 0; i < found.size() && i < limit; ++i) out.push_back(found[i].second);
+    return out;
+}
+
+std::string trimmed(std::string text) {
+    while (!text.empty() && (text.back() == '\r' || text.back() == ' ' || text.back() == '\t')) text.pop_back();
+    size_t start = 0;
+    while (start < text.size() && (text[start] == ' ' || text[start] == '\t' || text[start] == '#')) ++start;
+    return text.substr(start);
+}
+
+// hs_err_pid*.log: written by the JVM itself when native code crashes the game.
+void scanJvmCrash(const std::wstring& path) {
+    std::ifstream file{std::filesystem::path(path)};
+    AuditEntry entry;
+    entry.severity = Severity::Crash;
+    entry.source = "JVM crash";
+    entry.file = path;
+    entry.when = fileTime(path);
+    entry.stamp = shortDate(entry.when);
+    std::string line;
+    bool frameNext = false;
+    bool inFrames = false;
+    for (int n = 0; n < 400 && std::getline(file, line); ++n) {
+        const std::string clean = trimmed(line);
+        if (frameNext && !clean.empty()) {
+            entry.frame = clean;
+            frameNext = false;
+        } else if (entry.detail.empty() && line.rfind("#", 0) == 0 &&
+                   (clean.find("EXCEPTION_") != std::string::npos || clean.find("SIG") == 0 ||
+                    clean.find("insufficient memory") != std::string::npos ||
+                    clean.find("Internal Error") != std::string::npos)) {
+            entry.detail = clean;
+        } else if (clean.rfind("Problematic frame:", 0) == 0) {
+            frameNext = true;
+        } else if (clean.rfind("JRE version:", 0) == 0) {
+            entry.trace.push_back(clean);
+        } else if (clean.rfind("Native frames:", 0) == 0 || clean.rfind("Java frames:", 0) == 0) {
+            inFrames = true;
+        } else if (inFrames) {
+            if (clean.empty() || entry.trace.size() >= 10) inFrames = false;
+            else entry.trace.push_back(clean);
+        }
+    }
+    std::string module = "native code";
+    const size_t open = entry.frame.find('[');
+    const size_t plus = entry.frame.find_first_of("+]", open == std::string::npos ? 0 : open);
+    if (open != std::string::npos && plus != std::string::npos) module = entry.frame.substr(open + 1, plus - open - 1);
+    entry.title = "Game crashed in " + module;
+    if (entry.detail.empty()) entry.detail = "the JVM wrote a fatal error report";
+    g_audit.push_back(entry);
+}
+
+// crash-reports/*.txt: written by Minecraft when Java code throws.
+void scanCrashReport(const std::wstring& path) {
+    std::ifstream file{std::filesystem::path(path)};
+    AuditEntry entry;
+    entry.severity = Severity::Crash;
+    entry.source = "Crash report";
+    entry.file = path;
+    entry.when = fileTime(path);
+    entry.stamp = shortDate(entry.when);
+    std::string line;
+    bool wantException = false;
+    for (int n = 0; n < 200 && std::getline(file, line); ++n) {
+        const std::string clean = trimmed(line);
+        if (clean.rfind("Description:", 0) == 0) {
+            entry.title = "Minecraft crashed: " + trimmed(clean.substr(12));
+            wantException = true;
+        } else if (wantException && !clean.empty()) {
+            entry.detail = clean;
+            wantException = false;
+        } else if (clean.rfind("at ", 0) == 0 && entry.trace.size() < 10) {
+            entry.trace.push_back(clean);
+            if (entry.frame.empty()) entry.frame = clean;
+        } else if (!entry.trace.empty() && clean.rfind("-- ", 0) == 0) {
+            break;
+        }
+    }
+    if (entry.title.empty()) return;
+    // The first frame outside the game is the most likely culprit.
+    for (const auto& at : entry.trace) {
+        if (at.find("net.minecraft") == std::string::npos && at.find("java.") == std::string::npos) {
+            entry.frame = at;
+            break;
+        }
+    }
+    g_audit.push_back(entry);
+}
+
+// Error-looking lines of the loader's and client's own logs, repeats folded.
+void scanLog(const std::wstring& path, const char* source) {
+    std::ifstream file{std::filesystem::path(path)};
+    const long long when = fileTime(path);
+    static const char* kWords[] = {"fail", "error", "exception", "crash", "denied", "could not", "couldn't",
+                                   "missing", "not found", "retrying", "invalid", "isn't running", "no game"};
+    std::vector<AuditEntry> found;
+    std::string line;
+    while (std::getline(file, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const std::string lower = lowerText(line);
+        bool hit = false;
+        for (const char* word : kWords) hit = hit || lower.find(word) != std::string::npos;
+        if (!hit) continue;
+        std::string stamp;
+        std::string text = line;
+        if (line.size() > 10 && line[0] == '[') {  // "[15:01:20.063] text"
+            const size_t close = line.find(']');
+            if (close != std::string::npos) {
+                stamp = line.substr(1, std::min<size_t>(8, close - 1));
+                text = trimmed(line.substr(close + 1));
+            }
+        }
+        bool merged = false;
+        for (auto& entry : found) {
+            if (entry.detail == text) {
+                ++entry.count;
+                entry.stamp = std::string(source) + "  " + stamp;
+                merged = true;
+            }
+        }
+        if (merged) continue;
+        AuditEntry entry;
+        entry.severity = lower.find("retrying") != std::string::npos ? Severity::Warning : Severity::Error;
+        entry.source = source;
+        entry.file = path;
+        entry.when = when;
+        entry.stamp = std::string(source) + "  " + stamp;
+        entry.detail = text;
+        entry.title = text.size() > 64 ? text.substr(0, 62) + "..." : text;
+        found.push_back(entry);
+    }
+    // Newest lines last in the file, so show them first.
+    for (auto it = found.rbegin(); it != found.rend() && it - found.rbegin() < 30; ++it) g_audit.push_back(*it);
+}
+
+void scanAudit() {
+    g_audit.clear();
+    std::vector<std::wstring> gameDirs;
+    const std::wstring mc = minecraftFolder();
+    if (!mc.empty()) {
+        gameDirs.push_back(mc);
+        std::error_code ec;
+        for (std::filesystem::directory_iterator it(mc + L"\\strata", ec), end; !ec && it != end; it.increment(ec)) {
+            if (it->is_directory(ec)) gameDirs.push_back(it->path().wstring());
+        }
+    }
+    for (const auto& dir : gameDirs) {
+        for (const auto& path : newestFiles(dir, L"hs_err_pid", L".log", 8)) scanJvmCrash(path);
+        for (const auto& path : newestFiles(dir + L"\\crash-reports", L"crash-", L".txt", 8)) scanCrashReport(path);
+    }
+    scanLog(vesperFolder() + L"\\client.log", "client.log");
+    scanLog(vesperFolder() + L"\\injector.log", "injector.log");
+    std::stable_sort(g_audit.begin(), g_audit.end(), [](const AuditEntry& a, const AuditEntry& b) {
+        if (a.severity != b.severity) return a.severity < b.severity;
+        return a.when > b.when;
+    });
+}
+
+Explanation explain(const AuditEntry& entry) {
+    const std::string all = lowerText(entry.title + "\n" + entry.detail + "\n" + entry.frame);
+    const auto has = [&](const char* text) { return all.find(text) != std::string::npos; };
+    if (has("vesper-client")) {
+        return {"The game crashed inside the Esper client DLL.",
+                "The faulting instruction is in vesper-client.dll, so Esper's own code caused this, not Minecraft or a "
+                "mod. A native crash in an injected DLL almost always means a module touched memory or a Java object "
+                "that was no longer valid: a JNI reference kept after the world unloaded, a field id resolved against a "
+                "different class layout, or a hook still running while the client unloaded (DELETE).",
+                "Open the Features tab and note what was on, then check client.log for the module toggled last. Turn it "
+                "off and inject again. If it repeats, keep this file with client.log: the +0x offset in the frame points "
+                "at the exact function."};
+    }
+    if (has("ig9icd") || has("igxelpicd") || has("ig7icd") || has("ig75icd") || has("nvoglv") || has("atio6axx") ||
+        has("amdxc") || has("opengl32")) {
+        return {"The graphics driver crashed while the game was drawing.",
+                "The faulting frame is inside the GPU driver's OpenGL code. Drivers crash when they get GL state they did "
+                "not expect: a buffer or texture deleted mid-frame, a binding left changed by an overlay, or a context used "
+                "from the wrong thread. Esper draws its overlay inside the game's frame, so a bad overlay state can surface "
+                "here - but older Intel drivers also crash on vanilla 1.21 shaders.",
+                "Update the GPU driver first. If it only happens with Esper injected, turn off the render module enabled "
+                "last (ESP, XRay, BlockESP, finders), close the menu before changing worlds, and test with shader packs off."};
+    }
+    if (has("pc=0x0000000000000000")) {
+        return {"Code jumped to address zero (a null function pointer).",
+                "pc=0 means the CPU was told to run code at address 0. That happens when a function pointer or hook "
+                "trampoline is called after it was cleared - typically a detour firing after the client unloaded, or a "
+                "JNI table entry used before the JVM finished starting.",
+                "Don't unload (DELETE) while a world is loading, and inject once the title screen is up. If it happens "
+                "right at injection, wait a few seconds longer after the window appears."};
+    }
+    if (has("jvm.dll")) {
+        return {"The Java virtual machine itself faulted.",
+                "The crash is inside jvm.dll. The JVM rarely crashes on its own; under an injected client it is usually "
+                "JNI misuse - too many local references in one frame, a jobject used after its frame was popped, or a "
+                "call into Java from a thread the JVM was not attached to. Garbage collector crashes after running out "
+                "of memory also land here.",
+                "Inject with fewer modules on to find the trigger. If the dump mentions GC or heap, raise the game's "
+                "memory. The 'Current thread' and 'Java frames' sections of the file show what was running."};
+    }
+    if (has("outofmemoryerror") || has("insufficient memory") || has("java heap space")) {
+        return {"The game ran out of memory.",
+                "Java gets a fixed heap at launch (-Xmx). When the world, mods, chunk caches and the client's scanners "
+                "need more than that, allocation fails and the game stops. 'Insufficient memory' in a JVM dump means "
+                "Windows itself could not hand the process more RAM or page file.",
+                "Raise Memory in Strata's Settings (4096 MB is a sensible floor for Fabric 1.21), lower render distance, "
+                "and close heavy apps. Finders with a large max distance keep more chunk data alive."};
+    }
+    if (has("stackoverflow") || has("stack_overflow")) {
+        return {"A function kept calling itself until the stack ran out.",
+                "Every call uses a bit of the thread's stack. Endless recursion - often two mods or hooks calling each "
+                "other's code back and forth - fills it and the thread dies.",
+                "The repeating 'at' lines in the trace show the loop. Remove or update the mod they belong to."};
+    }
+    if (has("noclassdeffounderror") || has("classnotfoundexception") || has("nosuchmethoderror") ||
+        has("nosuchfielderror")) {
+        return {"Something expected code that isn't in this game version.",
+                "These errors mean a mod was built against a different Minecraft, Fabric API or dependency version, so "
+                "the class, method or field it calls does not exist here. It is a version mismatch and happens every "
+                "time, not at random.",
+                "Check the installation's mods folder: every mod must target 1.21.11 and the matching Fabric API. "
+                "Remove the mod named in the first 'at' line outside net.minecraft."};
+    }
+    if (has("mixin")) {
+        return {"A mod failed to patch the game at startup.",
+                "Fabric mods change game code with mixins when classes load. If the target method changed between "
+                "versions, or two mods patch the same spot incompatibly, the mixin fails and the game stops loading.",
+                "The mod id usually appears in the message or the first frames. Update or remove it."};
+    }
+    if (has("concurrentmodification")) {
+        return {"A list was changed while something else was reading it.",
+                "One thread (or a callback) modified a collection while another loop was iterating it. In Minecraft this "
+                "usually means entity or chunk lists touched off the main game thread.",
+                "Find the mod in the first non-Minecraft 'at' line. Client modules only act at the start of a game tick, "
+                "so if the frame is Esper's, report it."};
+    }
+    if (has("nullpointerexception")) {
+        return {"Code used an object that wasn't there.",
+                "A NullPointerException means something read a field or called a method on a missing object - most often "
+                "the world or player while a world is loading or closing, or a screen that already closed.",
+                "Look at the first 'at' line: a mod package there points at that mod - update or remove it. If only "
+                "net.minecraft frames show, an earlier mod action usually set it up; check the report's later sections."};
+    }
+    if (has("exception_access_violation") || has("0xc0000005") || has("sigsegv")) {
+        return {"Native code read or wrote memory it doesn't own.",
+                "0xC0000005 is Windows' access violation: native code followed a bad pointer. The frame tells you whose "
+                "code: a .dll name points at that library, while j/J frames are JIT-compiled Java, which usually means a "
+                "JVM or driver bug rather than a mod.",
+                "Check WHERE below. Update GPU drivers if it names a graphics DLL; remove the mod if it names a mod's "
+                "native library."};
+    }
+    if (has("access is denied") || has("error 5") || has("(5)")) {
+        return {"Windows refused to let the loader open the game.",
+                "Injecting needs full access to the game process. If the game or its launcher runs as administrator and "
+                "the loader does not - or antivirus/anti-cheat protects the process - opening it fails with access denied.",
+                "Run the loader with the same rights as the game (both normal or both as administrator) and allow it in "
+                "your antivirus."};
+    }
+    if (has("dll missing") || has("dll not found") || has("loadlibrary") || has("(126)")) {
+        return {"The client DLL (or something it needs) couldn't be loaded.",
+                "Either the vesper-client.dll path is wrong, or Windows could not find a library the DLL depends on "
+                "(error 126). The game's process looks for dependencies next to javaw.exe, not next to the loader.",
+                "Check Settings > Client DLL shows 'built ...', not 'missing'. Rebuild with build.bat if needed."};
+    }
+    if (has("isn't running") || has("no game")) {
+        return {"There was no game to inject into.",
+                "The loader looks for a javaw.exe that owns a Minecraft window. None was running, or its window had not "
+                "opened yet, when INJECT was pressed.",
+                "Start Minecraft 1.21.11 (Fabric), wait for the title screen, then inject - or turn on Auto-inject."};
+    }
+    if (has("capability denied") || has("breakpoint capability")) {
+        return {"The JVM refused one of the client's debugging capabilities.",
+                "The client asks the JVM (through JVMTI) for a breakpoint at the start of each game tick so its actions "
+                "run exactly there. Some JVM builds or launch flags don't grant that capability. The client then queues "
+                "actions to the render thread instead - nothing crashes, but actions can land a frame later than the "
+                "exact tick start.",
+                "Nothing to fix for normal play. If timing matters, launch through Strata with its bundled Java 21 "
+                "runtime, which grants the capability."};
+    }
+    if (has("missing:") || has("-> missing")) {
+        return {"Some game classes or methods weren't found by name.",
+                "On injection the client resolves the Minecraft classes, fields and methods each module needs. Names "
+                "listed as missing don't exist in this exact build (renamed, moved, or not loaded yet). Modules that "
+                "depend on them stay off or fall back to a simpler path; the rest work normally.",
+                "Check the game is exactly 1.21.11 Fabric. If a module you use is affected, the name in the line tells "
+                "you which lookup to update in the client's mappings."};
+    }
+    if (has("modules incomplete")) {
+        return {"Some modules couldn't find the game code they need yet.",
+                "After injection the client looks up Minecraft classes, fields and methods by their runtime names. Until "
+                "a world is loaded some don't exist yet, so it retries every few seconds - a few of these while loading "
+                "is normal. If they keep coming while you're in a world, the game version or mappings don't match what "
+                "Esper was built for and the affected modules stay off.",
+                "Join a world and wait. If it keeps repeating in-world, make sure the game is exactly 1.21.11 Fabric."};
+    }
+    if (has("gl_") || has("opengl") || has("invalid_operation")) {
+        return {"An OpenGL call was rejected.",
+                "The overlay asked the GPU for something the current GL state does not allow - for example drawing with "
+                "a program or buffer that is not bound. Usually harmless once, but a flood of them can precede a driver "
+                "crash.",
+                "Update the GPU driver; if it keeps repeating, turn off render modules one at a time to find the cause."};
+    }
+    return {"Something went wrong.",
+            "No known crash signature matched this entry, so there's no specific diagnosis. The exact line is shown "
+            "below as it was written.",
+            "Open the file and read the lines around it. Keep it together with client.log if you ask for help."};
+}
+
+std::string auditReport(const AuditEntry& entry) {
+    const Explanation why = explain(entry);
+    std::string text = entry.title + "\n" + entry.source + " - " + entry.stamp + "\n\nWhat happened: " + why.what +
+                       "\nDetail: " + entry.detail + "\n";
+    if (!entry.frame.empty()) text += "Where: " + entry.frame + "\n";
+    text += std::string("\nWhy: ") + why.why + "\n\nWhat to do: " + why.fix + "\n";
+    if (!entry.trace.empty()) {
+        text += "\nTrace:\n";
+        for (const auto& line : entry.trace) text += "  " + line + "\n";
+    }
+    text += "\nFile: " + narrowPath(entry.file) + "\n";
+    return text;
+}
+
 // ---------------------------------------------------------------- sessions
 std::vector<vp::TargetProcess> g_sessions;  // UI thread only
 DWORD g_selectedPid = 0;
@@ -418,6 +949,16 @@ void iconGlyph(ImDrawList* dl, int kind, ImVec2 c, float s, ImU32 col, float th)
     case 2:
         iconSliders(dl, c, s, col, th);
         break;
+    case 4: // update log: clock
+        dl->AddCircle(c, 0.92f * s, col, 24, th);
+        dl->AddLine(c, ImVec2(c.x, c.y - 0.55f * s), col, th);
+        dl->AddLine(c, ImVec2(c.x + 0.45f * s, c.y + 0.2f * s), col, th);
+        break;
+    case 5: // audit: warning triangle
+        dl->AddTriangle(ImVec2(c.x, c.y - s), ImVec2(c.x + s, c.y + 0.8f * s), ImVec2(c.x - s, c.y + 0.8f * s), col, th);
+        dl->AddLine(ImVec2(c.x, c.y - 0.35f * s), ImVec2(c.x, c.y + 0.2f * s), col, th);
+        dl->AddCircleFilled(ImVec2(c.x, c.y + 0.5f * s), th * 0.8f, col, 8);
+        break;
     default:
         iconGear(dl, c, s, col, th);
         break;
@@ -433,14 +974,19 @@ constexpr ImU32 kBorder = IM_COL32(255, 255, 255, 16);
 constexpr ImU32 kBorderStrong = IM_COL32(255, 92, 138, 72);
 constexpr const char* kDot = "  \xC2\xB7  "; // U+00B7, inside the default Latin-1 glyph range
 
-// Rounded rect filled with a gradient along a direction; uses ImGui's own vertex
-// shading so the anti-aliased edge keeps its alpha.
+// Rounded rect filled with a gradient along a direction (colour alpha included).
+// Recolours the rect's own vertices; the anti-aliased fringe keeps its fade.
 void gradientFill(ImDrawList* dl, ImVec2 min, ImVec2 max, ImU32 from, ImU32 to, float rounding, bool horizontal,
                   float opacity = 1.0f, ImDrawFlags flags = 0) {
     const int first = dl->VtxBuffer.Size;
-    dl->AddRectFilled(min, max, alpha(IM_COL32_WHITE, opacity), rounding, flags);
-    ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, min,
-                                                  horizontal ? ImVec2(max.x, min.y) : ImVec2(min.x, max.y), from, to);
+    dl->AddRectFilled(min, max, IM_COL32_WHITE, rounding, flags);
+    const float span = horizontal ? max.x - min.x : max.y - min.y;
+    for (int i = first; i < dl->VtxBuffer.Size; ++i) {
+        ImDrawVert& v = dl->VtxBuffer[i];
+        const float t = span > 0.0f ? ((horizontal ? v.pos.x - min.x : v.pos.y - min.y) / span) : 0.0f;
+        const float edge = ((v.col >> IM_COL32_A_SHIFT) & 0xFF) / 255.0f;
+        v.col = alpha(vp::theme::mix(from, to, t), edge * opacity);
+    }
 }
 
 void flatCard(ImDrawList* dl, ImVec2 min, ImVec2 max, float rounding, bool hovered) {
@@ -514,6 +1060,73 @@ bool primaryButton(const char* id, const char* label, ImVec2 pos, ImVec2 size, I
     else checkMark(dl, ImVec2(x + 7.0f, cy), 5.5f, ink, 2.0f);
     dl->AddText(font, fontSize, ImVec2(x + glyphW, cy - textSize.y * 0.5f), ink, label);
     return clicked;
+}
+
+// Card whose height follows its content: content is drawn on channel 1, the
+// card body goes behind it on channel 0 once the bottom is known.
+struct DynamicCard {
+    ImDrawList* dl;
+    ImVec2 start;
+    float width;
+};
+
+DynamicCard beginCard(float width) {
+    DynamicCard card{ImGui::GetWindowDrawList(), ImGui::GetCursorScreenPos(), width};
+    card.dl->ChannelsSplit(2);
+    card.dl->ChannelsSetCurrent(1);
+    return card;
+}
+
+void endCard(const DynamicCard& card, float bottom, bool hovered, ImU32 stripe = 0) {
+    card.dl->ChannelsSetCurrent(0);
+    const ImVec2 max(card.start.x + card.width, bottom);
+    flatCard(card.dl, card.start, max, 12.0f, hovered);
+    if (stripe) card.dl->AddRectFilled(ImVec2(card.start.x, card.start.y + 12.0f), ImVec2(card.start.x + 3.0f, bottom - 12.0f), stripe, 2.0f);
+    card.dl->ChannelsMerge();
+    ImGui::SetCursorScreenPos(ImVec2(card.start.x, bottom + 10.0f));
+    ImGui::Dummy(ImVec2(card.width, 0.0f));
+}
+
+// Wrapped text at a screen position; returns the y just below it.
+float wrappedText(ImVec2 pos, float right, ImU32 color, const std::string& text, ImFont* font = nullptr) {
+    ImGui::SetCursorScreenPos(pos);
+    ImGui::PushFont(font ? font : vp::fonts().smallFont);
+    ImGui::PushStyleColor(ImGuiCol_Text, vp::theme::vec4(color));
+    ImGui::PushTextWrapPos(right - ImGui::GetWindowPos().x);  // wrap position is window-local
+    ImGui::TextUnformatted(text.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+    return ImGui::GetCursorScreenPos().y;
+}
+
+// Row of filter chips; returns true when the selection changed.
+bool filterChips(const char* id, const char* const* labels, int count, int* selected, ImVec2 pos) {
+    bool changed = false;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    float x = pos.x;
+    for (int i = 0; i < count; ++i) {
+        const float w = vp::fonts().smallFont->CalcTextSizeA(13.0f, FLT_MAX, 0.0f, labels[i]).x + 24.0f;
+        ImGui::PushID(id);
+        ImGui::PushID(i);
+        ImGui::SetCursorScreenPos(ImVec2(x, pos.y));
+        if (ImGui::InvisibleButton("##chip", ImVec2(w, 26.0f))) {
+            *selected = i;
+            changed = true;
+        }
+        const bool hovered = ImGui::IsItemHovered();
+        ImGui::PopID();
+        ImGui::PopID();
+        if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        const bool on = *selected == i;
+        const ImVec2 max(x + w, pos.y + 26.0f);
+        dl->AddRectFilled(ImVec2(x, pos.y), max, on ? alpha(kAccent, 0.28f) : alpha(IM_COL32_WHITE, hovered ? 0.07f : 0.035f), 13.0f);
+        dl->AddRect(ImVec2(x, pos.y), max, on ? alpha(kAccentAlt, 0.45f) : kBorder, 13.0f);
+        dl->AddText(vp::fonts().smallFont, 13.0f, ImVec2(x + 12.0f, pos.y + 5.0f), on ? kText : alpha(kTextDim, 0.9f),
+                    labels[i]);
+        x += w + 6.0f;
+    }
+    return changed;
 }
 
 // Text-only link button that keeps ImGui's button behaviour.
@@ -747,7 +1360,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     vp::theme::Spring glow;
     int activeTab = 0;
     // Drawing-only override for screenshots, like VESPER_FORCE_PHASE.
-    if (const char* tab = std::getenv("VESPER_FORCE_TAB")) activeTab = std::atoi(tab) == 1 ? 1 : 0;
+    if (const char* tab = std::getenv("VESPER_FORCE_TAB")) activeTab = std::clamp(std::atoi(tab), 0, 4);
     bool visible = true;
 
     while (visible) {
@@ -869,8 +1482,40 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                     ImVec2(origin.x + kRailWidth, origin.y + size.y), kPanelLine, 1.0f);
         smallText(ImVec2(origin.x + 24.0f, origin.y + 66.0f), alpha(kTextFaint, 0.8f), "MENU");
         const float railTop = origin.y + 88.0f;
+        // Config and crash files are re-read every few seconds; cheap, small files.
+        if (time - g_configRead > 2.0) {
+            readClientConfig();
+            g_configRead = time;
+        }
+        if (time - g_auditScan > 15.0) {
+            scanAudit();
+            g_auditScan = time;
+        }
+        int crashCount = 0;
+        for (const auto& entry : g_audit) crashCount += entry.severity == Severity::Crash ? 1 : 0;
+
         railItem("##tab0", 0, &activeTab, origin.x, railTop, 0, "Home", time);
-        railItem("##tab1", 1, &activeTab, origin.x, railTop + 44.0f, 3, "Settings", time);
+        railItem("##tab2", 2, &activeTab, origin.x, railTop + 44.0f, 1, "Features", time);
+        railItem("##tab3", 3, &activeTab, origin.x, railTop + 88.0f, 4, "Update log", time);
+        railItem("##tab4", 4, &activeTab, origin.x, railTop + 132.0f, 5, "Audit log", time);
+        railItem("##tab1", 1, &activeTab, origin.x, railTop + 176.0f, 3, "Settings", time);
+        {
+            char badge[8];
+            snprintf(badge, sizeof(badge), "%d", static_cast<int>(g_audit.size()));
+            if (!g_audit.empty()) {
+                tag(dl, ImVec2(origin.x + kRailWidth - 30.0f - vp::fonts().smallFont->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, badge).x,
+                               railTop + 140.0f),
+                    badge, crashCount > 0 ? kDanger : kTextDim, false);
+            }
+            snprintf(badge, sizeof(badge), "%d", [] {
+                int on = 0;
+                for (const auto& state : g_moduleState) on += state.enabled ? 1 : 0;
+                return on;
+            }());
+            tag(dl, ImVec2(origin.x + kRailWidth - 30.0f - vp::fonts().smallFont->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, badge).x,
+                           railTop + 52.0f),
+                badge, kAccentMint, false);
+        }
 
         // Sidebar footer: version card + a quick link to the logs.
         {
@@ -920,7 +1565,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             // 40px ~ the display atlas' native raster size, so it stays crisp.
             ImGui::PushFont(vp::fonts().display); // drawGradientText measures with the current font
             vp::theme::drawGradientText(dl, vp::fonts().display, 40.0f, ImVec2(heroMin.x + 24.0f, heroMin.y + 52.0f),
-                                        "ESPER", kAccentAlt, kAccent);
+                                        "ESPER", kText, kAccentAlt);
             ImGui::PopFont();
             const std::string subtitle = std::string("Fabric client") + kDot + "pick a game below and inject";
             regText(ImVec2(heroMin.x + 27.0f, heroMin.y + 100.0f), alpha(kTextDim, 0.95f), subtitle.c_str());
@@ -1205,6 +1850,235 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                       g_settings.key.empty() ? "no key set" : "stored locally, checked later");
         }
 
+        const float listBottom = origin.y + size.y - kFooter - 12.0f;
+        const auto categoryColor = [](const char* category) {
+            if (std::strcmp(category, "Combat") == 0) return kAccentAlt;
+            if (std::strcmp(category, "Movement") == 0) return kAccentPink;
+            if (std::strcmp(category, "Render") == 0) return IM_COL32(140, 170, 255, 255);
+            if (std::strcmp(category, "Player") == 0) return kAccentMint;
+            return vp::theme::kAccentAmber;
+        };
+
+        // ---------------------------------------------------------- features tab
+        if (activeTab == 2) {
+            int enabledCount = 0;
+            for (const auto& state : g_moduleState) enabledCount += state.enabled ? 1 : 0;
+            boldText(ImVec2(contentX, topY + 4.0f), 30.0f, kText, "Features");
+            char summary[64];
+            snprintf(summary, sizeof(summary), "%d of %d modules on", enabledCount, kModuleCount);
+            smallText(ImVec2(contentX + 2.0f, topY + 44.0f), alpha(kTextDim, 0.95f),
+                      g_configFound ? (std::string(summary) + kDot + "read from config.ini, toggle in game with PAGE DOWN").c_str()
+                                    : "config.ini not found yet - inject once and open the menu to create it");
+
+            static int featureFilter = 0;
+            const char* filters[] = {"All", "On", "Combat", "Movement", "Render", "Player", "World"};
+            filterChips("features", filters, 7, &featureFilter, ImVec2(contentX, topY + 70.0f));
+
+            const float listTop = topY + 108.0f;
+            ImGui::SetCursorScreenPos(ImVec2(contentX, listTop));
+            ImGui::BeginChild("##features", ImVec2(contentW + 10.0f, listBottom - listTop), false,
+                              ImGuiWindowFlags_NoBackground);
+            {
+                ImDrawList* cdl = ImGui::GetWindowDrawList();
+                const ImVec2 base = ImGui::GetCursorScreenPos();
+                const float gap = 10.0f;
+                const float cardW = (contentW - gap) * 0.5f;
+                const float cardH = 104.0f;
+                int shownCount = 0;
+                for (int i = 0; i < kModuleCount; ++i) {
+                    const ModuleInfo& info = kModules[i];
+                    const ModuleState& state = g_moduleState[i];
+                    if (featureFilter == 1 && !state.enabled) continue;
+                    if (featureFilter >= 2 && std::strcmp(info.category, filters[featureFilter]) != 0) continue;
+                    const ImVec2 min(base.x + (shownCount % 2) * (cardW + gap), base.y + (shownCount / 2) * (cardH + gap));
+                    const ImVec2 max(min.x + cardW, min.y + cardH);
+                    ++shownCount;
+
+                    flatCard(cdl, min, max, 12.0f, false);
+                    if (state.enabled) {
+                        gradientFill(cdl, min, max, alpha(kAccentMint, 0.07f), alpha(kAccentMint, 0.0f), 12.0f, false);
+                        cdl->AddRect(min, max, alpha(kAccentMint, 0.30f), 12.0f);
+                    }
+                    boldText(ImVec2(min.x + 16.0f, min.y + 13.0f), 15.0f, kText, info.name);
+                    const char* stateLabel = !state.known ? "unset" : (state.enabled ? "ON" : "OFF");
+                    const float stateW = vp::fonts().smallFont->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, stateLabel).x + 28.0f;
+                    tag(cdl, ImVec2(max.x - stateW - 12.0f, min.y + 12.0f), stateLabel,
+                        state.enabled ? kAccentMint : kTextFaint);
+
+                    cdl->PushClipRect(min, max, true);
+                    wrappedText(ImVec2(min.x + 16.0f, min.y + 37.0f), max.x - 16.0f, alpha(kTextDim, 0.9f), info.description);
+                    const float tagW = tag(cdl, ImVec2(min.x + 14.0f, max.y - 32.0f), info.category,
+                                           categoryColor(info.category), false);
+                    std::string meta = std::to_string(state.settings) + (state.settings == 1 ? " setting" : " settings");
+                    if (state.bind > 0) meta += std::string(kDot) + "key " + keyName(state.bind);
+                    smallText(ImVec2(min.x + 24.0f + tagW, max.y - 29.0f), alpha(kTextFaint, 0.95f), meta.c_str());
+                    cdl->PopClipRect();
+                }
+                if (shownCount == 0) {
+                    smallText(ImVec2(base.x + 4.0f, base.y + 6.0f), alpha(kTextFaint, 0.95f),
+                              featureFilter == 1 ? "no modules are on right now" : "nothing in this category");
+                }
+                ImGui::SetCursorScreenPos(base);
+                ImGui::Dummy(ImVec2(contentW, ((shownCount + 1) / 2) * (cardH + gap)));
+            }
+            ImGui::EndChild();
+        }
+
+        // ---------------------------------------------------------- update log tab
+        if (activeTab == 3) {
+            boldText(ImVec2(contentX, topY + 4.0f), 30.0f, kText, "Update log");
+            smallText(ImVec2(contentX + 2.0f, topY + 44.0f), alpha(kTextDim, 0.95f),
+                      "what changed in the client and the loader, newest first");
+            const float listTop = topY + 74.0f;
+            ImGui::SetCursorScreenPos(ImVec2(contentX, listTop));
+            ImGui::BeginChild("##updates", ImVec2(contentW + 10.0f, listBottom - listTop), false,
+                              ImGuiWindowFlags_NoBackground);
+            {
+                const char* kinds[] = {"NEW", "FIX", "UI"};
+                const ImU32 kindColors[] = {kAccentMint, vp::theme::kAccentAmber, kAccentPink};
+                const auto& list = releases();
+                for (size_t r = 0; r < list.size(); ++r) {
+                    const Release& release = list[r];
+                    const DynamicCard card = beginCard(contentW);
+                    const float x = card.start.x + 20.0f;
+                    const float right = card.start.x + contentW - 20.0f;
+                    float y = card.start.y + 16.0f;
+                    const float versionW = tag(card.dl, ImVec2(x, y), release.version, r == 0 ? kAccentAlt : kTextDim, false);
+                    boldText(ImVec2(x + versionW + 10.0f, y + 1.0f), 16.0f, kText, release.title);
+                    const float dateW = vp::fonts().smallFont->CalcTextSizeA(13.0f, FLT_MAX, 0.0f, release.date).x;
+                    smallText(ImVec2(right - dateW, y + 3.0f), alpha(kTextFaint, 0.95f), release.date);
+                    if (r == 0) tag(card.dl, ImVec2(right - dateW - 72.0f, y), "latest", kAccentMint);
+                    y += 36.0f;
+                    for (const Change& change : release.changes) {
+                        const ImU32 color = kindColors[change.kind];
+                        card.dl->AddRectFilled(ImVec2(x, y + 1.0f), ImVec2(x + 38.0f, y + 17.0f), alpha(color, 0.14f), 5.0f);
+                        const float kw = vp::fonts().smallFont->CalcTextSizeA(11.0f, FLT_MAX, 0.0f, kinds[change.kind]).x;
+                        card.dl->AddText(vp::fonts().smallFont, 11.0f, ImVec2(x + 19.0f - kw * 0.5f, y + 3.0f), color,
+                                         kinds[change.kind]);
+                        y = wrappedText(ImVec2(x + 50.0f, y), right, alpha(kText, 0.88f), change.text) + 6.0f;
+                    }
+                    endCard(card, y + 8.0f, false, r == 0 ? kAccentAlt : 0);
+                }
+            }
+            ImGui::EndChild();
+        }
+
+        // ---------------------------------------------------------- audit log tab
+        if (activeTab == 4) {
+            int counts[3] = {0, 0, 0};
+            for (const auto& entry : g_audit) ++counts[static_cast<int>(entry.severity)];
+            boldText(ImVec2(contentX, topY + 4.0f), 30.0f, kText, "Audit log");
+            char summary[96];
+            snprintf(summary, sizeof(summary), "%d crash%s, %d error%s, %d warning%s", counts[0], counts[0] == 1 ? "" : "es",
+                     counts[1], counts[1] == 1 ? "" : "s", counts[2], counts[2] == 1 ? "" : "s");
+            smallText(ImVec2(contentX + 2.0f, topY + 44.0f), alpha(kTextDim, 0.95f),
+                      (std::string(summary) + kDot + "JVM dumps, crash reports and client logs").c_str());
+            if (linkButton("refresh", ImVec2(contentX + contentW - 76.0f, topY + 10.0f), kAccentAlt)) {
+                scanAudit();
+                g_auditScan = time;
+                logActivity("audit log rescanned");
+            }
+
+            static int auditFilter = 0;
+            static std::string openKey;
+            const char* filters[] = {"All", "Crashes", "Errors", "Warnings"};
+            filterChips("audit", filters, 4, &auditFilter, ImVec2(contentX, topY + 70.0f));
+
+            const float listTop = topY + 108.0f;
+            ImGui::SetCursorScreenPos(ImVec2(contentX, listTop));
+            ImGui::BeginChild("##audit", ImVec2(contentW + 10.0f, listBottom - listTop), false,
+                              ImGuiWindowFlags_NoBackground);
+            {
+                int shownCount = 0;
+                for (size_t idx = 0; idx < g_audit.size(); ++idx) {
+                    const AuditEntry& entry = g_audit[idx];
+                    if (auditFilter > 0 && static_cast<int>(entry.severity) != auditFilter - 1) continue;
+                    ++shownCount;
+                    const std::string key = entry.source + entry.title + entry.detail;
+                    const bool open = key == openKey;
+                    const ImU32 sevColor = entry.severity == Severity::Crash   ? kDanger
+                                           : entry.severity == Severity::Error ? vp::theme::kAccentAmber
+                                                                               : kTextDim;
+                    const char* sevLabel = entry.severity == Severity::Crash   ? "CRASH"
+                                           : entry.severity == Severity::Error ? "ERROR"
+                                                                               : "WARNING";
+                    ImGui::PushID(static_cast<int>(idx));
+                    const DynamicCard card = beginCard(contentW);
+                    ImGui::SetCursorScreenPos(card.start);
+                    if (ImGui::InvisibleButton("##row", ImVec2(contentW, 58.0f))) openKey = open ? std::string() : key;
+                    const bool hovered = ImGui::IsItemHovered();
+                    if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+
+                    const ImVec2 iconC(card.start.x + 30.0f, card.start.y + 29.0f);
+                    card.dl->AddCircleFilled(iconC, 15.0f, alpha(sevColor, 0.15f), 24);
+                    iconGlyph(card.dl, entry.severity == Severity::Warning ? 4 : 5, iconC, 7.0f, sevColor, 1.5f);
+
+                    const float sevW = vp::fonts().smallFont->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, sevLabel).x + 28.0f;
+                    const float textRight = card.start.x + contentW - sevW - 46.0f;
+                    card.dl->PushClipRect(card.start, ImVec2(textRight, card.start.y + 58.0f), true);
+                    boldText(ImVec2(card.start.x + 56.0f, card.start.y + 11.0f), 14.0f, kText, entry.title.c_str());
+                    std::string sub = entry.stamp;
+                    if (entry.count > 1) sub += std::string(kDot) + "seen " + std::to_string(entry.count) + " times";
+                    smallText(ImVec2(card.start.x + 56.0f, card.start.y + 33.0f), alpha(kTextFaint, 0.95f), sub.c_str());
+                    card.dl->PopClipRect();
+                    tag(card.dl, ImVec2(card.start.x + contentW - sevW - 40.0f, card.start.y + 18.0f), sevLabel, sevColor);
+                    const ImVec2 chev(card.start.x + contentW - 20.0f, card.start.y + 29.0f);
+                    if (open) {
+                        card.dl->AddLine(ImVec2(chev.x - 4.0f, chev.y - 2.0f), ImVec2(chev.x, chev.y + 2.0f), kTextDim, 1.6f);
+                        card.dl->AddLine(ImVec2(chev.x, chev.y + 2.0f), ImVec2(chev.x + 4.0f, chev.y - 2.0f), kTextDim, 1.6f);
+                    } else {
+                        chevron(card.dl, chev, 4.0f, alpha(kTextDim, hovered ? 0.95f : 0.5f));
+                    }
+
+                    float y = card.start.y + 58.0f;
+                    if (open) {
+                        const Explanation why = explain(entry);
+                        const float x = card.start.x + 22.0f;
+                        const float right = card.start.x + contentW - 22.0f;
+                        card.dl->AddLine(ImVec2(x, y), ImVec2(right, y), kPanelLine, 1.0f);
+                        y += 14.0f;
+                        const auto section = [&](const char* label, const std::string& body, ImU32 color, ImFont* font) {
+                            smallText(ImVec2(x, y), alpha(kTextFaint, 0.95f), label);
+                            y = wrappedText(ImVec2(x, y + 18.0f), right, color, body, font) + 12.0f;
+                        };
+                        section("WHAT HAPPENED", why.what, kText, vp::fonts().regular);
+                        section("DETAIL", entry.detail, alpha(sevColor == kTextDim ? kText : sevColor, 0.95f), nullptr);
+                        if (!entry.frame.empty()) section("WHERE", entry.frame, alpha(kTextDim, 0.95f), nullptr);
+                        section("WHY IT HAPPENS", why.why, alpha(kText, 0.85f), nullptr);
+                        section("WHAT TO DO", why.fix, alpha(kAccentMint, 0.95f), nullptr);
+                        if (!entry.trace.empty()) {
+                            std::string trace;
+                            for (const auto& line : entry.trace) trace += line + "\n";
+                            trace.pop_back();
+                            smallText(ImVec2(x, y), alpha(kTextFaint, 0.95f), "TRACE");
+                            const float traceTop = y + 18.0f;
+                            y = wrappedText(ImVec2(x + 12.0f, traceTop), right, alpha(kTextDim, 0.85f), trace) + 12.0f;
+                            card.dl->AddLine(ImVec2(x + 2.0f, traceTop), ImVec2(x + 2.0f, y - 12.0f), alpha(sevColor, 0.5f), 2.0f);
+                        }
+                        if (linkButton("open file", ImVec2(x - 6.0f, y), kAccentAlt)) openPath(entry.file);
+                        if (linkButton("copy report", ImVec2(x + 90.0f, y), kAccentAlt)) {
+                            ImGui::SetClipboardText(auditReport(entry).c_str());
+                            logActivity("copied audit report");
+                        }
+                        y += 34.0f;
+                    }
+                    endCard(card, y, hovered && !open, entry.severity == Severity::Crash ? kDanger : 0);
+                    ImGui::PopID();
+                }
+                if (shownCount == 0) {
+                    const DynamicCard card = beginCard(contentW);
+                    const ImVec2 c(card.start.x + 34.0f, card.start.y + 36.0f);
+                    card.dl->AddCircleFilled(c, 16.0f, alpha(kAccentMint, 0.15f), 24);
+                    checkMark(card.dl, c, 6.0f, kAccentMint, 2.0f);
+                    boldText(ImVec2(card.start.x + 64.0f, card.start.y + 16.0f), 15.0f, kText, "Nothing to report");
+                    smallText(ImVec2(card.start.x + 64.0f, card.start.y + 38.0f), alpha(kTextFaint, 0.95f),
+                              "no crash dumps, crash reports or logged errors found");
+                    endCard(card, card.start.y + 72.0f, false);
+                }
+            }
+            ImGui::EndChild();
+        }
+
         // ---------------------------------------------------------- side panel
         {
             const ImVec2 panelMin(origin.x + size.x - kSideWidth + 14.0f, topY);
@@ -1312,7 +2186,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                     const std::string body = gap == std::string::npos ? line : line.substr(gap + 2);
                     dl->AddText(vp::fonts().smallFont, 12.0f, ImVec2(barMin.x, ly + 1.0f), alpha(kTextFaint, 0.8f * fadeOut),
                                 stamp.c_str());
-                    smallText(ImVec2(barMin.x + 58.0f, ly), alpha(i == 0 ? kText : kTextDim, 0.95f * fadeOut),
+                    smallText(ImVec2(barMin.x + 52.0f, ly), alpha(i == 0 ? kText : kTextDim, 0.95f * fadeOut),
                               body.c_str());
                 }
                 dl->PopClipRect();
@@ -1331,7 +2205,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                 to = kAccentPink;
             } else if (done) {
                 label = "INJECTED";
-                from = kAccentMint;
+                from = IM_COL32(46, 160, 118, 255);
+                to = kAccentMint;
             } else if (phase == static_cast<int>(Phase::Failed)) {
                 label = "RETRY";
                 from = kAccentPink;
