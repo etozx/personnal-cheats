@@ -337,9 +337,13 @@ void noFall(JNIEnv* env, jobject player) {
     if (failed(env) || !velocity) {
         return;
     }
-    const double vx = env->GetDoubleField(velocity, kVec3dX);
-    const double vy = env->GetDoubleField(velocity, kVec3dY);
-    const double vz = env->GetDoubleField(velocity, kVec3dZ);
+    const Game::Ids& ids = game().ids();
+    if (!ids.vecX || !ids.vecY || !ids.vecZ) {
+        return;
+    }
+    const double vx = env->GetDoubleField(velocity, ids.vecX);
+    const double vy = env->GetDoubleField(velocity, ids.vecY);
+    const double vz = env->GetDoubleField(velocity, ids.vecZ);
     env->DeleteLocalRef(velocity);
     if (failed(env)) {
         return;

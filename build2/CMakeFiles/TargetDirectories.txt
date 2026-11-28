@@ -1,0 +1,11 @@
+C:/Users/DavidSharp/Downloads/personnal cheats/build2/CMakeFiles/imgui.dir
+C:/Users/DavidSharp/Downloads/personnal cheats/build2/CMakeFiles/minhook.dir
+C:/Users/DavidSharp/Downloads/personnal cheats/build2/CMakeFiles/vesper_shared.dir
+C:/Users/DavidSharp/Downloads/personnal cheats/build2/CMakeFiles/vesper_profiler.dir
+C:/Users/DavidSharp/Downloads/personnal cheats/build2/CMakeFiles/profiler-selftest.dir
+C:/Users/DavidSharp/Downloads/personnal cheats/build2/CMakeFiles/vesper-injector.dir
+C:/Users/DavidSharp/Downloads/personnal cheats/build2/CMakeFiles/vesper-client.dir
+C:/Users/DavidSharp/Downloads/personnal cheats/build2/CMakeFiles/strata.dir
+C:/Users/DavidSharp/Downloads/personnal cheats/build2/CMakeFiles/menu-preview.dir
+C:/Users/DavidSharp/Downloads/personnal cheats/build2/CMakeFiles/edit_cache.dir
+C:/Users/DavidSharp/Downloads/personnal cheats/build2/CMakeFiles/rebuild_cache.dir
