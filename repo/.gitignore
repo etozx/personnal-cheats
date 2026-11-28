@@ -1,0 +1,11 @@
+build/
+third_party/
+.tools/
+.freebuff/
+.cloud-attachments/
+.vs/
+codebase.txt
+dump_*.txt
+*.user
+
+build2/
