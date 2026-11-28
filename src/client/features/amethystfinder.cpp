@@ -1,4 +1,4 @@
-﻿#include "client/features/amethystfinder.h"
+#include "client/features/amethystfinder.h"
 
 #include "client/core/config.h"
 #include "client/core/game.h"
@@ -204,6 +204,7 @@ void AmethystFinder::restart() {
         for (int sy = sy0; sy <= sy1; ++sy) {
             sections_.push_back(SectionKey{scores_[i].cx, sy, scores_[i].cz, static_cast<int>(i)});
             ++scores_[i].remaining;
+            ++scores_[i].total;
         }
     }
 }
@@ -406,18 +407,27 @@ void AmethystFinder::onRender3D(ImDrawList* drawList, ImVec2 display) {
     std::vector<Ranked> ranked;
     for (size_t i = 0; i < scores_.size(); ++i) {
         const ChunkScore& score = scores_[i];
-        if (!score.complete || score.count <= 0) continue;
-        ranked.push_back(Ranked{static_cast<int>(i), std::min(99, score.score)});
+        if (!score.complete) continue;
+        const int coverage = score.total > 0 ? ((score.total - score.unknown) * 100) / score.total : 100;
+        // Readable chunks rank on score. Chunks whose terrain was withheld rank on how
+        // much could be read at all, so they still surface above genuinely dark ground.
+        const int key = score.count > 0 ? 1000 + std::min(99, score.score) : coverage;
+        if (score.count <= 0 && coverage >= 90) continue;
+        ranked.push_back(Ranked{static_cast<int>(i), key});
     }
     if (ranked.empty()) return;
+    std::sort(ranked.begin(), ranked.end(), [](const Ranked& a, const Ranked& b) { return a.pct > b.pct; });
     std::sort(ranked.begin(), ranked.end(), [](const Ranked& a, const Ranked& b) { return a.pct > b.pct; });
     if (ranked.size() > 20) ranked.resize(20);
 
     int labels = 0;
     for (size_t r = 0; r < ranked.size(); ++r) {
         const ChunkScore& score = scores_[ranked[r].index];
-        const int pct = ranked[r].pct;
-        const ImU32 color = pct >= 70 ? theme::kAccentPink : (pct >= 35 ? theme::kAccentAmber : IM_COL32(255, 190, 90, 255));
+        const int pct = std::min(99, score.score);
+        const int coverage = score.total > 0 ? ((score.total - score.unknown) * 100) / score.total : 100;
+        const ImU32 color = coverage < 50 ? IM_COL32(150, 150, 170, 255)
+                                         : (pct >= 70 ? theme::kAccentPink
+                                                      : (pct >= 35 ? theme::kAccentAmber : IM_COL32(255, 190, 90, 255)));
 
         const double x0 = score.cx * 16.0;
         const double z0 = score.cz * 16.0;
@@ -441,7 +451,7 @@ void AmethystFinder::onRender3D(ImDrawList* drawList, ImVec2 display) {
             ImVec2 anchor{};
             float depth = 0.0f;
             if (worldToScreen(Vec3{x0 + 8.0, yHi, z0 + 8.0}, anchor, depth)) {
-                const char* verdict = pct >= 70 ? "base" : (pct >= 35 ? "cluster" : "sparse");
+                const char* verdict = coverage < 50 ? "unknown" : (pct >= 70 ? "base" : (pct >= 35 ? "cluster" : "sparse"));
                 int counts[32] = {};
                 for (const Node& other : lights_) {
                     if ((other.x >> 4) != score.cx || (other.z >> 4) != score.cz) continue;
@@ -459,8 +469,8 @@ void AmethystFinder::onRender3D(ImDrawList* drawList, ImVec2 display) {
                 const double cdx = x0 + 8.0 - cam.x;
                 const double cdz = z0 + 8.0 - cam.z;
                 const double cdist = std::sqrt(cdx * cdx + cdz * cdz);
-                char text[224];
-                snprintf(text, sizeof(text), "%s  %d%%  %s x%d  y%d..%d  %.0fm  %d %d", verdict, pct,
+                char text[256];
+                snprintf(text, sizeof(text), "%s  %d%%  cov %d%%  %s x%d  y%d..%d  %.0fm  %d %d", verdict, pct, coverage,
                          dominant.c_str(), score.count, score.top, score.bottom, cdist, score.cx, score.cz);
                 ImFont* font = fonts().medium ? fonts().medium : ImGui::GetFont();
                 const ImVec2 size = font->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, text);

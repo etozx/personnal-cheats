@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <jni.h>
 
@@ -52,6 +52,7 @@ private:
         int top = 0;
         int bottom = 0;
         int remaining = 0;
+        int total = 0;
         bool complete = false;
     };
 

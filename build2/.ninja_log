@@ -106,3 +106,8 @@
 36934	39826	8175406132470889	bin/vesper-client.dll	8006c0a3b746afac
 36934	39826	8175406132470889	lib/libvesper-client.dll.a	8006c0a3b746afac
 39789	40519	8175406145351502	bin/menu-preview.exe	31eee0dff1996c39
+54	5770	8175407203645581	CMakeFiles/vesper-client.dir/src/client/features/features.cpp.obj	825753648ee1f6a2
+48	4310	8175408073340959	CMakeFiles/vesper-client.dir/src/client/features/amethystfinder.cpp.obj	fe0eeda40989479c
+57	4348	8175408073441758	CMakeFiles/vesper-client.dir/src/client/features/lightfinder.cpp.obj	abbb1a6167105846
+4349	5843	8175408122731414	bin/vesper-client.dll	8006c0a3b746afac
+4349	5843	8175408122731414	lib/libvesper-client.dll.a	8006c0a3b746afac
