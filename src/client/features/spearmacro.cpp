@@ -269,7 +269,15 @@ void SpearMacro::onTick(JNIEnv* env) {
         if (s.spearAutoAttack && g.attack && g.cooldown && target) {
             const float progress = env->CallFloatMethod(player, g.cooldown, 0.5f);
             if (!env->ExceptionCheck() && progress >= 0.98f) {
-                env->CallVoidMethod(player, g.attack, target);
+                // The attack packet comes from the interaction manager. LivingEntity.attack
+                // only runs the client-side swing, so the server never heard the jab.
+                jobject interaction = game().currentInteraction(env);
+                if (interaction) {
+                    if (game().ids().attackEntity) {
+                        env->CallBooleanMethod(interaction, game().ids().attackEntity, player, target);
+                    }
+                    env->DeleteLocalRef(interaction);
+                }
                 static jobject mainHand = nullptr;
                 if (!mainHand && game().ids().handClass) {
                     jfieldID handField = java().field(game().ids().handClass, kHandMainHand);
