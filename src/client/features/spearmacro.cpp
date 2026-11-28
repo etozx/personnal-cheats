@@ -28,6 +28,7 @@ struct Ids {
     jmethodID getX = nullptr;
     jmethodID getY = nullptr;
     jmethodID getZ = nullptr;
+    jmethodID getEyePos = nullptr;
     jmethodID stackGetItem = nullptr;
     jmethodID stackIsEmpty = nullptr;
     jclass identifier = nullptr;
@@ -81,6 +82,7 @@ bool SpearMacro::resolveIds(JNIEnv* env) {
     g.getX = entity ? j.method(entity, kGetX) : nullptr;
     g.getY = entity ? j.method(entity, kGetY) : nullptr;
     g.getZ = entity ? j.method(entity, kGetZ) : nullptr;
+    g.getEyePos = entity ? j.method(entity, kGetEyePos) : nullptr;
     jclass stack = j.findClass(kItemStack);
     g.stackGetItem = stack ? j.method(stack, kItemStackGetItem) : nullptr;
     g.stackIsEmpty = stack ? j.method(stack, kItemStackIsEmpty) : nullptr;
@@ -160,6 +162,22 @@ double SpearMacro::nearestEnemy(JNIEnv* env, jobject world, jobject player, doub
     if (env->ExceptionCheck()) env->ExceptionClear();
     const PlayerInfo& self = game().snapshot().self;
     double best = -1.0;
+    // Reach starts at the eye, the way the server measures it.
+    double eyeX = self.x;
+    double eyeY = self.y + 1.62;
+    double eyeZ = self.z;
+    jobject eye = g.getEyePos ? env->CallObjectMethod(player, g.getEyePos) : nullptr;
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        eye = nullptr;
+    }
+    if (eye && game().ids().vecX && game().ids().vecY && game().ids().vecZ) {
+        eyeX = env->GetDoubleField(eye, game().ids().vecX);
+        eyeY = env->GetDoubleField(eye, game().ids().vecY);
+        eyeZ = env->GetDoubleField(eye, game().ids().vecZ);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+    if (eye) env->DeleteLocalRef(eye);
     for (jint i = 0; i < count && i < 256; ++i) {
         jobject entity = env->CallObjectMethod(list, g.listGet, i);
         if (env->ExceptionCheck()) {
@@ -168,14 +186,21 @@ double SpearMacro::nearestEnemy(JNIEnv* env, jobject world, jobject player, doub
         }
         if (!entity) continue;
         if (env->IsSameObject(entity, player)) { env->DeleteLocalRef(entity); continue; }
-        const double dx = env->CallDoubleMethod(entity, g.getX) - self.x;
-        const double dy = env->CallDoubleMethod(entity, g.getY) - self.y;
-        const double dz = env->CallDoubleMethod(entity, g.getZ) - self.z;
+        const double tx = env->CallDoubleMethod(entity, g.getX);
+        const double ty = env->CallDoubleMethod(entity, g.getY);
+        const double tz = env->CallDoubleMethod(entity, g.getZ);
         if (env->ExceptionCheck()) {
             env->ExceptionClear();
             env->DeleteLocalRef(entity);
             continue;
         }
+        // Eye to the nearest point of a player box, not feet to feet.
+        const double cx = std::clamp(eyeX, tx - 0.3, tx + 0.3);
+        const double cy = std::clamp(eyeY, ty, ty + 1.8);
+        const double cz = std::clamp(eyeZ, tz - 0.3, tz + 0.3);
+        const double dx = eyeX - cx;
+        const double dy = eyeY - cy;
+        const double dz = eyeZ - cz;
         const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
         if (distance <= range && (best < 0.0 || distance < best)) {
             best = distance;
@@ -191,6 +216,7 @@ double SpearMacro::nearestEnemy(JNIEnv* env, jobject world, jobject player, doub
 void SpearMacro::onEnable(JNIEnv*) {
     appliedList_.clear();
     savedSlot_ = -1;
+    swappedTick_ = 0;
     holding_ = false;
 }
 
@@ -254,7 +280,13 @@ void SpearMacro::onTick(JNIEnv* env) {
     // The jab cannot connect closer than 2 blocks, so never swap inside that.
     const bool inBand = nearest > minRange && nearest <= range;
     if (inBand && match >= 0) {
-        if (current != match) env->SetIntField(inventory, g.selected, match);
+        const uint64_t nowTick = game().snapshot().tick;
+        if (current != match) {
+            env->SetIntField(inventory, g.selected, match);
+            // The slot packet leaves this tick, so the attack must wait for the next
+            // one - otherwise the server still resolves the old item.
+            swappedTick_ = nowTick;
+        }
         holding_ = true;
         if (savedSlot_ < 0) savedSlot_ = current;
 
@@ -266,7 +298,7 @@ void SpearMacro::onTick(JNIEnv* env) {
         }
         // Cooldown is per item, so the swap above already reset the meter to the
         // new slot's own progress. Only fire on a full meter.
-        if (s.spearAutoAttack && g.attack && g.cooldown && target) {
+        if (s.spearAutoAttack && g.cooldown && target && nowTick > swappedTick_) {
             const float progress = env->CallFloatMethod(player, g.cooldown, 0.5f);
             if (!env->ExceptionCheck() && progress >= 0.98f) {
                 // The attack packet comes from the interaction manager. LivingEntity.attack

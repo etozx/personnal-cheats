@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <jni.h>
 
@@ -33,6 +33,7 @@ private:
     std::string appliedList_;
     int savedSlot_ = -1;
     bool holding_ = false;
+    unsigned long long swappedTick_ = 0;
     std::string status_;
 };
 
