@@ -12,6 +12,8 @@ void tickFastPlace(JNIEnv* env);
 void tickAutoTool(JNIEnv* env);
 void tickScaffold(JNIEnv* env);
 void tickNoFall(JNIEnv* env);
+void tickMaceSmash(JNIEnv* env);
+void resetMaceSmash();
 
 // Forget the slot AutoTool switched away from (module disabled).
 void resetAutoTool();

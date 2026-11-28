@@ -116,6 +116,11 @@ void loadConfig() {
         else if (is("nofall.guardElytra")) s.nofallGuardElytra = readBool(value);
         else if (is("nofall.onlyDescending")) s.nofallOnlyDescending = readBool(value);
         else if (is("nofall.minFall")) s.nofallMinFall = static_cast<float>(atof(value));
+        else if (is("mace.enabled")) s.maceEnabled = readBool(value);
+        else if (is("mace.slot")) s.maceSlot = atoi(value);
+        else if (is("mace.range")) s.maceRange = static_cast<float>(atof(value));
+        else if (is("mace.minFall")) s.maceMinFall = static_cast<float>(atof(value));
+        else if (is("mace.restore")) s.maceRestore = readBool(value);
         else if (is("flight.enabled")) s.flightEnabled = readBool(value);
         else if (is("schematic.enabled")) s.schematicEnabled = readBool(value);
         else if (is("blockesp.enabled")) s.blockEspEnabled = readBool(value);
@@ -258,6 +263,11 @@ void saveConfig() {
     fprintf(file, "nofall.guardElytra=%d\n", s.nofallGuardElytra);
     fprintf(file, "nofall.onlyDescending=%d\n", s.nofallOnlyDescending);
     fprintf(file, "nofall.minFall=%.2f\n", s.nofallMinFall);
+    fprintf(file, "mace.enabled=%d\n", s.maceEnabled);
+    fprintf(file, "mace.slot=%d\n", s.maceSlot);
+    fprintf(file, "mace.range=%.2f\n", s.maceRange);
+    fprintf(file, "mace.minFall=%.2f\n", s.maceMinFall);
+    fprintf(file, "mace.restore=%d\n", s.maceRestore);
     
     fprintf(file, "flight.enabled=%d\n", s.flightEnabled);
     fprintf(file, "flight.speed=%.2f\n", s.flightSpeed);

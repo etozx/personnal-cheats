@@ -69,6 +69,13 @@ struct Settings {
     bool nofallOnlyDescending = true;
     float nofallMinFall = 2.9f;
 
+    // Mace Smash (MaceSmash)
+    bool maceEnabled = false;
+    int maceSlot = 1;
+    float maceRange = 3.0f;
+    float maceMinFall = 1.6f;
+    bool maceRestore = true;
+
     // Graphical Render Vectors
     bool schematicEnabled = false;
 

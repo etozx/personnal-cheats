@@ -853,6 +853,23 @@ public:
     }
 };
 
+class MaceSmash final : public Module {
+public:
+    MaceSmash() : Module("MaceSmash", "Swaps to the mace and smashes on impact", Category::Combat,
+                         &client::settings().maceEnabled) {}
+    void onTick(JNIEnv* env) override { world::tickMaceSmash(env); }
+    void onDisable(JNIEnv*) override { world::resetMaceSmash(); }
+    bool hasSettings() const override { return true; }
+    void drawSettings() override {
+        client::Settings& s = client::settings();
+        sliderI("##slot", &s.maceSlot, 1, 9, "mace in slot %d");
+        sliderF("##range", &s.maceRange, 1.5f, 6.0f, "range %.1f m");
+        sliderF("##minfall", &s.maceMinFall, 1.5f, 4.0f, "from %.1f blocks");
+        ImGui::Checkbox("Restore slot", &s.maceRestore);
+        note("fires on the last block before impact");
+    }
+};
+
 // ------------------------------------------------------------------ client
 class ClickGui final : public Module {
 public:
@@ -922,6 +939,7 @@ void registerModules() {
     m.add<Scaffold>();
     m.add<Flight>();
     m.add<NoFall>();
+    m.add<MaceSmash>();
     m.add<ClickGui>();
     vp::logf("[modules] %d registered", static_cast<int>(m.all().size()));
 }
@@ -1141,7 +1159,7 @@ std::vector<std::string> foundItems() {
     std::vector<std::string> lines;
     for (const FinderEntry& entry : finderEntries()) {
         char line[192];
-        snprintf(line, sizeof(line), "%dx %s  Ãƒâ€šÃ‚Â·  %s  Ãƒâ€šÃ‚Â·  %.0fm", entry.count, entry.name.c_str(),
+        snprintf(line, sizeof(line), "%dx %s  ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  %s  ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  %.0fm", entry.count, entry.name.c_str(),
                  findSourceLabel(entry.source), entry.distance);
         lines.emplace_back(line);
         if (lines.size() >= 8) {

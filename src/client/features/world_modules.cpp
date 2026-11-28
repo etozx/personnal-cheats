@@ -361,6 +361,117 @@ void noFall(JNIEnv* env, jobject player) {
     env->SetBooleanField(player, g.onGroundField, JNI_TRUE);
 }
 
+// --------------------------------------------------------------- MaceSmash
+// The mace only smashes if the hit lands during a fall longer than 1.5 blocks,
+// and the damage scales with that fall. So the mace goes into the hand as soon
+// as the fall is long enough - letting the slot packet reach the server first -
+// and the attack only fires on the tick the ground is one block away.
+int g_maceSlotBefore = -1;
+
+void maceSmash(JNIEnv* env, jobject player, jobject world) {
+    const client::Settings& s = client::settings();
+    const Game::Ids& ids = game().ids();
+    if (!g.onGroundField || !g.fallDistance || !ids.vecY || !ids.getPlayers || !ids.attackEntity ||
+        !ids.getInventory) {
+        return;
+    }
+    jobject inventory = env->CallObjectMethod(player, ids.getInventory);
+    if (failed(env) || !inventory) {
+        return;
+    }
+    const jint current = env->CallIntMethod(inventory, g.getSelectedSlot);
+    const jint want = std::clamp(s.maceSlot, 1, 9) - 1;
+    const bool onGround = env->GetBooleanField(player, g.onGroundField) == JNI_TRUE;
+
+    if (onGround) {
+        if (s.maceRestore && g_maceSlotBefore >= 0 && current != g_maceSlotBefore) {
+            env->CallVoidMethod(inventory, g.setSelectedSlot, g_maceSlotBefore);
+            failed(env);
+        }
+        g_maceSlotBefore = -1;
+        env->DeleteLocalRef(inventory);
+        return;
+    }
+
+    const float fall = env->GetFloatField(player, g.fallDistance);
+    if (fall < s.maceMinFall) {
+        env->DeleteLocalRef(inventory);
+        return;
+    }
+    static jmethodID getVelocity = nullptr;
+    if (!getVelocity) getVelocity = java().method(ids.entityClass, kEntityGetVelocity);
+    jobject velocity = getVelocity ? env->CallObjectMethod(player, getVelocity) : nullptr;
+    if (failed(env) || !velocity) {
+        env->DeleteLocalRef(inventory);
+        return;
+    }
+    const double vy = env->GetDoubleField(velocity, ids.vecY);
+    env->DeleteLocalRef(velocity);
+    if (failed(env) || vy >= 0.0) {
+        env->DeleteLocalRef(inventory);
+        return;
+    }
+
+    if (current != want) {
+        if (g_maceSlotBefore < 0) g_maceSlotBefore = current;
+        env->CallVoidMethod(inventory, g.setSelectedSlot, want);
+        if (failed(env)) {
+            env->DeleteLocalRef(inventory);
+            return;
+        }
+    }
+    env->DeleteLocalRef(inventory);
+
+    // One block of ground left? That is the last chance to land the hit.
+    const PlayerInfo& self = game().snapshot().self;
+    jobject probe = blockPosAt(env, std::floor(self.x) + 0.5, std::floor(self.y) - 0.5,
+                               std::floor(self.z) + 0.5);
+    if (!probe) {
+        return;
+    }
+    const bool ground = !replaceable(env, world, probe);
+    env->DeleteLocalRef(probe);
+    if (!ground) {
+        return;
+    }
+
+    jobject list = env->CallObjectMethod(world, ids.getPlayers);
+    if (failed(env) || !list) {
+        return;
+    }
+    const jint count = env->CallIntMethod(list, ids.listSize);
+    jobject target = nullptr;
+    double best = 1.0e9;
+    for (jint i = 0; i < count && i < 64; ++i) {
+        jobject entity = env->CallObjectMethod(list, ids.listGet, i);
+        if (failed(env)) break;
+        if (!entity) continue;
+        if (env->IsSameObject(entity, player)) { env->DeleteLocalRef(entity); continue; }
+        const double dx = env->CallDoubleMethod(entity, ids.getX) - self.x;
+        const double dy = env->CallDoubleMethod(entity, ids.getY) - self.y;
+        const double dz = env->CallDoubleMethod(entity, ids.getZ) - self.z;
+        if (failed(env)) { env->DeleteLocalRef(entity); break; }
+        const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (distance <= static_cast<double>(s.maceRange) && distance < best) {
+            best = distance;
+            if (target) env->DeleteLocalRef(target);
+            target = entity;
+        } else {
+            env->DeleteLocalRef(entity);
+        }
+    }
+    if (target) {
+        jobject interaction = game().currentInteraction(env);
+        if (interaction) {
+            env->CallObjectMethod(interaction, ids.attackEntity, player, target);
+            failed(env);
+            env->DeleteLocalRef(interaction);
+        }
+        env->DeleteLocalRef(target);
+    }
+    env->DeleteLocalRef(list);
+}
+
 } // namespace
 
 namespace {
@@ -407,6 +518,12 @@ void tickScaffold(JNIEnv* env) {
 void tickNoFall(JNIEnv* env) {
     withPlayer(env, [&](jobject player, jobject) { noFall(env, player); });
 }
+
+void tickMaceSmash(JNIEnv* env) {
+    withPlayer(env, [&](jobject player, jobject world) { maceSmash(env, player, world); });
+}
+
+void resetMaceSmash() { g_maceSlotBefore = -1; }
 
 } // namespace vp::features::world
 
