@@ -1,4 +1,4 @@
-﻿#include "client/features/reach.h"
+#include "client/features/reach.h"
 
 #include "client/core/config.h"
 #include "client/core/game.h"
@@ -153,7 +153,11 @@ void Reach::onTick(JNIEnv* env) {
     jobject target = nullptr;
     const double distance = nearest(env, world, player, std::clamp(s.reachDistance, 2.0f, 4.0f), 2.9, fov, target);
     if (target && distance > 0.0) {
-        env->CallVoidMethod(player, g.attackEntity, target);
+        jobject interaction = game().currentInteraction(env);
+        if (interaction && game().ids().attackEntity) {
+            env->CallBooleanMethod(interaction, game().ids().attackEntity, player, target);
+            env->DeleteLocalRef(interaction);
+        }
         if (!env->ExceptionCheck() && s.reachSwing && game().ids().swingHand) {
             static jobject mainHand = nullptr;
             if (!mainHand && game().ids().handClass) {

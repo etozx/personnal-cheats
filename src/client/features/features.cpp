@@ -13,6 +13,7 @@
 #include "client/features/amethystfinder.h"
 #include "client/features/aimassist.h"
 #include "client/features/reach.h"
+#include "client/features/rotations.h"
 #include "client/features/signfinder.h"
 #include "client/features/trackerfinder.h"
 #include "client/modules/module.h"
@@ -1043,7 +1044,9 @@ void onTick(JNIEnv* env) {
     game().onTick(env);
     const bool inWorld = game().snapshot().inWorld;
     ModuleManager::instance().setServerContext(inWorld ? readServerContext(env) : client::ServerContext{});
+    if (inWorld) rotations::begin(env);
     ModuleManager::instance().onTick(env, inWorld, inWorld && !gameScreenOpen(env));
+    if (inWorld) rotations::end(env, !client::settings().killAuraVisible);
 }
 
 void onRenderFallback(JNIEnv* env) {
@@ -1162,7 +1165,7 @@ std::vector<std::string> foundItems() {
     std::vector<std::string> lines;
     for (const FinderEntry& entry : finderEntries()) {
         char line[192];
-        snprintf(line, sizeof(line), "%dx %s  ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  %s  ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  %.0fm", entry.count, entry.name.c_str(),
+        snprintf(line, sizeof(line), "%dx %s  ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  %s  ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  %.0fm", entry.count, entry.name.c_str(),
                  findSourceLabel(entry.source), entry.distance);
         lines.emplace_back(line);
         if (lines.size() >= 8) {

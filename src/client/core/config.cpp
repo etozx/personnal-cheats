@@ -158,6 +158,8 @@ void loadConfig() {
         else if (is("killaura.maxtargets")) s.killAuraMaxTargets = atoi(value);
         else if (is("killaura.sort")) s.killAuraSort = atoi(value);
         else if (is("rotation.step")) s.rotationStep = static_cast<float>(atof(value));
+        else if (is("rotation.smooth")) s.rotationSmooth = readBool(value);
+        else if (is("rotation.smoothAmount")) s.rotationSmoothAmount = static_cast<float>(atof(value));
         else if (is("aimassist.enabled")) s.aimAssistEnabled = readBool(value);
         else if (is("aimassist.range")) s.aimAssistRange = static_cast<float>(atof(value));
         else if (is("aimassist.fov")) s.aimAssistFov = static_cast<float>(atof(value));
@@ -314,6 +316,8 @@ void saveConfig() {
     fprintf(file, "killaura.maxtargets=%d\n", s.killAuraMaxTargets);
     fprintf(file, "killaura.sort=%d\n", s.killAuraSort);
     fprintf(file, "rotation.step=%.2f\n", s.rotationStep);
+    fprintf(file, "rotation.smooth=%d\n", s.rotationSmooth);
+    fprintf(file, "rotation.smoothAmount=%.2f\n", s.rotationSmoothAmount);
     fprintf(file, "aimassist.enabled=%d\n", s.aimAssistEnabled);
     fprintf(file, "aimassist.range=%.1f\n", s.aimAssistRange);
     fprintf(file, "aimassist.fov=%.1f\n", s.aimAssistFov);

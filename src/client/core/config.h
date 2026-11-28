@@ -122,6 +122,8 @@ struct Settings {
     int killAuraMaxTargets = 1;
     int killAuraSort = 0;
     float rotationStep = 0.15f;
+    bool rotationSmooth = true;
+    float rotationSmoothAmount = 0.45f;
 
     // Aim Smoothing (AimAssist)
     bool aimAssistEnabled = false;

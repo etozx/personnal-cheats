@@ -127,8 +127,6 @@ void KillAura::onTick(JNIEnv* env) {
         return;
     }
 
-    rotations::begin(env, player);
-    if (!s.killAuraRotate) rotations::reset(env);
 
     VP_JNI_PUSH(env, 512);
     jobject list = env->CallObjectMethod(world, g.getPlayers);

@@ -23,6 +23,7 @@
 #include <thread>
 
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "imgui_impl_opengl3.h"
 #include "imgui_impl_win32.h"
 
@@ -424,26 +425,116 @@ void iconGlyph(ImDrawList* dl, int kind, ImVec2 c, float s, ImU32 col, float th)
 }
 
 // -------------------------------------------------------------------- pieces
-constexpr ImU32 kSurface = IM_COL32(17, 17, 21, 255);
-constexpr ImU32 kSurfaceHover = IM_COL32(24, 24, 29, 255);
-constexpr ImU32 kBorder = IM_COL32(255, 255, 255, 14);
-constexpr ImU32 kBorderStrong = IM_COL32(255, 92, 138, 64);
+constexpr ImU32 kSurface = IM_COL32(19, 18, 23, 255);
+constexpr ImU32 kSurfaceTop = IM_COL32(24, 22, 28, 255);
+constexpr ImU32 kSurfaceHover = IM_COL32(28, 25, 32, 255);
+constexpr ImU32 kInset = IM_COL32(12, 11, 15, 255);
+constexpr ImU32 kBorder = IM_COL32(255, 255, 255, 16);
+constexpr ImU32 kBorderStrong = IM_COL32(255, 92, 138, 72);
+constexpr const char* kDot = "  \xC2\xB7  "; // U+00B7, inside the default Latin-1 glyph range
+
+// Rounded rect filled with a gradient along a direction; uses ImGui's own vertex
+// shading so the anti-aliased edge keeps its alpha.
+void gradientFill(ImDrawList* dl, ImVec2 min, ImVec2 max, ImU32 from, ImU32 to, float rounding, bool horizontal,
+                  float opacity = 1.0f, ImDrawFlags flags = 0) {
+    const int first = dl->VtxBuffer.Size;
+    dl->AddRectFilled(min, max, alpha(IM_COL32_WHITE, opacity), rounding, flags);
+    ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size, min,
+                                                  horizontal ? ImVec2(max.x, min.y) : ImVec2(min.x, max.y), from, to);
+}
 
 void flatCard(ImDrawList* dl, ImVec2 min, ImVec2 max, float rounding, bool hovered) {
-    dl->AddRectFilled(ImVec2(min.x - 1.0f, min.y + 2.0f), ImVec2(max.x + 1.0f, max.y + 3.0f),
-                      alpha(IM_COL32(0, 0, 0, 255), 0.28f), rounding + 1.5f);
-    dl->AddRectFilled(min, max, hovered ? kSurfaceHover : kSurface, rounding);
-    dl->AddRectFilled(min, ImVec2(max.x, min.y + 1.0f),
-                      alpha(IM_COL32(255, 255, 255, 255), hovered ? 0.11f : 0.06f), rounding,
-                      ImDrawFlags_RoundCornersTop);
+    dl->AddRectFilled(ImVec2(min.x, min.y + 4.0f), ImVec2(max.x, max.y + 6.0f), IM_COL32(0, 0, 0, 70), rounding + 2.0f);
+    gradientFill(dl, min, max, hovered ? kSurfaceHover : kSurfaceTop, kSurface, rounding, false);
+    dl->AddLine(ImVec2(min.x + rounding, min.y + 0.5f), ImVec2(max.x - rounding, min.y + 0.5f),
+                alpha(IM_COL32_WHITE, hovered ? 0.12f : 0.07f), 1.0f);
     dl->AddRect(min, max, hovered ? kBorderStrong : kBorder, rounding, 0, 1.0f);
+}
+
+void chevron(ImDrawList* dl, ImVec2 c, float s, ImU32 col) {
+    dl->AddLine(ImVec2(c.x - s * 0.5f, c.y - s), ImVec2(c.x + s * 0.5f, c.y), col, 1.6f);
+    dl->AddLine(ImVec2(c.x + s * 0.5f, c.y), ImVec2(c.x - s * 0.5f, c.y + s), col, 1.6f);
+}
+
+void checkMark(ImDrawList* dl, ImVec2 c, float s, ImU32 col, float th) {
+    dl->AddLine(ImVec2(c.x - s, c.y), ImVec2(c.x - s * 0.3f, c.y + s * 0.7f), col, th);
+    dl->AddLine(ImVec2(c.x - s * 0.3f, c.y + s * 0.7f), ImVec2(c.x + s, c.y - s * 0.7f), col, th);
+}
+
+void spinner(ImDrawList* dl, ImVec2 c, float r, ImU32 col, float time, float th) {
+    const float start = time * 6.0f;
+    dl->PathClear();
+    dl->PathArcTo(c, r, start, start + 4.2f, 24);
+    dl->PathStroke(col, 0, th);
+}
+
+// Small pill label ("injected", "v2"), sized from its text.
+float tag(ImDrawList* dl, ImVec2 pos, const char* label, ImU32 color, bool dot = true) {
+    const float textW = vp::fonts().smallFont->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, label).x;
+    const float w = textW + (dot ? 28.0f : 16.0f);
+    const ImVec2 max(pos.x + w, pos.y + 22.0f);
+    dl->AddRectFilled(pos, max, alpha(color, 0.12f), 11.0f);
+    dl->AddRect(pos, max, alpha(color, 0.30f), 11.0f);
+    if (dot) dl->AddCircleFilled(ImVec2(pos.x + 11.0f, pos.y + 11.0f), 2.8f, color, 12);
+    dl->AddText(vp::fonts().smallFont, 12.0f, ImVec2(pos.x + (dot ? 19.0f : 8.0f), pos.y + 4.0f), alpha(color, 0.95f),
+                label);
+    return w;
+}
+
+// Primary call-to-action: horizontal gradient, soft coloured glow, press scale.
+bool primaryButton(const char* id, const char* label, ImVec2 pos, ImVec2 size, ImU32 from, ImU32 to, int glyph,
+                   float time) {
+    ImGui::SetCursorScreenPos(pos);
+    const bool clicked = ImGui::InvisibleButton(id, size);
+    const bool hovered = ImGui::IsItemHovered() && !ImGui::GetCurrentContext()->DisabledStackSize;
+    const bool held = ImGui::IsItemActive();
+    if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+
+    const float inset = held ? 1.5f : 0.0f;
+    const ImVec2 min(pos.x + inset, pos.y + inset);
+    const ImVec2 max(pos.x + size.x - inset, pos.y + size.y - inset);
+    const float rounding = 14.0f;
+    vp::theme::drawShadow(dl, min, max, rounding, alpha(from, hovered ? 0.85f : 0.55f), hovered ? 16.0f : 11.0f, 8);
+    gradientFill(dl, min, max, hovered ? vp::theme::mix(from, IM_COL32_WHITE, 0.08f) : from,
+                 hovered ? vp::theme::mix(to, IM_COL32_WHITE, 0.08f) : to, rounding, true);
+    gradientFill(dl, min, ImVec2(max.x, min.y + size.y * 0.5f), IM_COL32_WHITE, IM_COL32_WHITE, rounding, false, 0.07f,
+                 ImDrawFlags_RoundCornersTop);
+    dl->AddRect(min, max, alpha(IM_COL32_WHITE, 0.16f), rounding, 0, 1.0f);
+
+    ImFont* font = vp::fonts().bold;
+    const float fontSize = 17.0f;
+    const ImVec2 textSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, label);
+    const float glyphW = 22.0f;
+    const float x = (min.x + max.x - textSize.x - glyphW) * 0.5f;
+    const float cy = (min.y + max.y) * 0.5f;
+    const ImU32 ink = IM_COL32(255, 255, 255, 250);
+    if (glyph == 0) chevron(dl, ImVec2(x + 6.0f, cy), 5.0f, ink);
+    else if (glyph == 1) spinner(dl, ImVec2(x + 7.0f, cy), 6.5f, ink, time, 2.0f);
+    else checkMark(dl, ImVec2(x + 7.0f, cy), 5.5f, ink, 2.0f);
+    dl->AddText(font, fontSize, ImVec2(x + glyphW, cy - textSize.y * 0.5f), ink, label);
+    return clicked;
+}
+
+// Text-only link button that keeps ImGui's button behaviour.
+bool linkButton(const char* label, ImVec2 pos, ImU32 color) {
+    ImFont* font = vp::fonts().smallFont;
+    const ImVec2 textSize = font->CalcTextSizeA(13.0f, FLT_MAX, 0.0f, label);
+    const ImVec2 size(textSize.x + 22.0f, 24.0f);
+    ImGui::SetCursorScreenPos(pos);
+    const bool clicked = ImGui::InvisibleButton(label, size);
+    const bool hovered = ImGui::IsItemHovered();
+    if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (hovered) dl->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), alpha(color, 0.12f), 8.0f);
+    dl->AddText(font, 13.0f, ImVec2(pos.x + 6.0f, pos.y + 4.0f), alpha(color, hovered ? 1.0f : 0.85f), label);
+    chevron(dl, ImVec2(pos.x + size.x - 9.0f, pos.y + 12.0f), 3.5f, alpha(color, hovered ? 1.0f : 0.7f));
+    return clicked;
 }
 
 void flatGlass(ImDrawList* dl, ImVec2 min, ImVec2 max, float rounding, ImU32, ImU32, float) {
     flatCard(dl, min, max, std::min(rounding, 12.0f));
 }
-
-void noShadow(ImDrawList*, ImVec2, ImVec2, float, ImU32, float, int) {}
 
 void smallText(ImVec2 pos, ImU32 color, const char* text) {
     ImGui::GetWindowDrawList()->AddText(vp::fonts().smallFont, 13.0f, pos, vp::theme::mix(color, kText, 0.18f), text);
@@ -493,12 +584,13 @@ bool railItem(const char* id, int index, int* active, float railX, float y, int 
     const ImVec2 min = pos;
     const ImVec2 max(min.x + size.x, min.y + size.y);
     if (selected) {
-        dl->AddRectFilled(min, max, alpha(kAccent, 0.14f), 8.0f);
-        dl->AddRectFilled(ImVec2(min.x, min.y + 9.0f), ImVec2(min.x + 3.0f, max.y - 9.0f), kAccent, 2.0f);
+        gradientFill(dl, min, max, alpha(kAccent, 0.30f), alpha(kAccent, 0.04f), 10.0f, true);
+        dl->AddRect(min, max, alpha(kAccentAlt, 0.18f), 10.0f);
+        dl->AddRectFilled(ImVec2(min.x - 12.0f, min.y + 10.0f), ImVec2(min.x - 9.0f, max.y - 10.0f), kAccentAlt, 2.0f);
     } else if (hovered) {
-        dl->AddRectFilled(min, max, IM_COL32(255, 255, 255, 12), 8.0f);
+        dl->AddRectFilled(min, max, IM_COL32(255, 255, 255, 10), 10.0f);
     }
-    const ImU32 iconColor = selected ? kText : (hovered ? kTextDim : alpha(kTextDim, 0.75f));
+    const ImU32 iconColor = selected ? kAccentAlt : (hovered ? kText : alpha(kTextDim, 0.75f));
     iconGlyph(dl, kind, ImVec2(min.x + 22.0f, min.y + size.y * 0.5f), 7.5f, iconColor, 1.6f);
     dl->AddText(vp::fonts().medium ? vp::fonts().medium : vp::fonts().regular, 14.5f,
                 ImVec2(min.x + 42.0f, min.y + 11.0f), selected ? kText : iconColor, tip);
@@ -509,33 +601,41 @@ bool railItem(const char* id, int index, int* active, float railX, float y, int 
     return clicked;
 }
 
-void stagePill(ImDrawList* dl, ImVec2 pos, const char* label, bool done, bool active, float time) {
-    const float width = 86.0f;
-    const ImVec2 min = pos;
-    const ImVec2 max(pos.x + width, pos.y + 24.0f);
+// One step of the injection stepper: numbered node, label underneath, and the
+// connector to the next step filled once this one is done.
+void stagePill(ImDrawList* dl, ImVec2 pos, const char* label, bool done, bool active, float time, int number,
+               float spacing) {
+    const float r = 11.0f;
+    const ImVec2 c(pos.x + r, pos.y + r);
     const float pulse = active ? 0.55f + 0.45f * std::sin(time * 5.0f) : 1.0f;
 
-    if (done || active) {
-        dl->AddRectFilled(ImVec2(min.x - 2.0f, min.y - 1.0f), ImVec2(max.x + 2.0f, max.y + 2.0f),
-                          alpha(done ? kAccentMint : kAccentAlt, 0.10f * pulse), 14.0f);
-    }
-    if (done) {
-        dl->AddRectFilled(min, max, alpha(kAccentMint, 0.14f), 12.0f);
-        dl->AddRect(min, max, alpha(kAccentMint, 0.42f), 12.0f);
-    } else if (active) {
-        dl->AddRectFilled(min, max, alpha(kAccentAlt, 0.10f * pulse), 12.0f);
-        dl->AddRect(min, max, alpha(kAccentAlt, 0.34f * pulse), 12.0f);
-    } else {
-        dl->AddRectFilled(min, max, alpha(IM_COL32(255, 255, 255, 255), 0.03f), 12.0f);
-        dl->AddRect(min, max, alpha(IM_COL32(255, 255, 255, 255), 0.07f), 12.0f);
+    if (spacing > 0.0f) {
+        const ImVec2 a(c.x + r + 6.0f, c.y);
+        const ImVec2 b(c.x + spacing - r - 6.0f, c.y);
+        dl->AddLine(a, b, alpha(IM_COL32_WHITE, 0.08f), 2.0f);
+        if (done) dl->AddLine(a, b, alpha(kAccentMint, 0.75f), 2.0f);
     }
 
-    const ImU32 dot = done ? kAccentMint : (active ? kAccentAlt : alpha(kTextFaint, 0.8f));
-    dl->AddCircleFilled(ImVec2(min.x + 13.0f, min.y + 12.0f), 3.0f, dot, 12);
-    ImGui::GetWindowDrawList()->AddText(vp::fonts().smallFont, 12.0f, ImVec2(min.x + 23.0f, min.y + 6.0f),
-                                        done ? alpha(kText, 0.95f)
-                                             : (active ? alpha(kText, 0.9f) : alpha(kTextFaint, 0.95f)),
-                                        label);
+    if (done) {
+        dl->AddCircleFilled(c, r, alpha(kAccentMint, 0.18f), 24);
+        dl->AddCircle(c, r, alpha(kAccentMint, 0.75f), 24, 1.4f);
+        checkMark(dl, c, 4.0f, kAccentMint, 1.7f);
+    } else if (active) {
+        dl->AddCircleFilled(c, r + 4.0f * pulse, alpha(kAccentAlt, 0.10f * pulse), 24);
+        dl->AddCircleFilled(c, r, alpha(kAccentAlt, 0.16f), 24);
+        spinner(dl, c, r, kAccentAlt, time, 1.8f);
+    } else {
+        dl->AddCircle(c, r, alpha(IM_COL32_WHITE, 0.14f), 24, 1.2f);
+    }
+    if (!done) {
+        char digit[2] = {static_cast<char>('0' + number), 0};
+        const ImVec2 ds = vp::fonts().smallFont->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, digit);
+        dl->AddText(vp::fonts().smallFont, 12.0f, ImVec2(c.x - ds.x * 0.5f, c.y - ds.y * 0.5f),
+                    active ? kText : alpha(kTextFaint, 0.95f), digit);
+    }
+    const ImVec2 ls = vp::fonts().smallFont->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, label);
+    dl->AddText(vp::fonts().smallFont, 12.0f, ImVec2(c.x - ls.x * 0.5f, c.y + r + 6.0f),
+                done ? alpha(kText, 0.9f) : (active ? kText : alpha(kTextFaint, 0.95f)), label);
 }
 
 LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -646,6 +746,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     vp::theme::Spring progress;
     vp::theme::Spring glow;
     int activeTab = 0;
+    // Drawing-only override for screenshots, like VESPER_FORCE_PHASE.
+    if (const char* tab = std::getenv("VESPER_FORCE_TAB")) activeTab = std::atoi(tab) == 1 ? 1 : 0;
     bool visible = true;
 
     while (visible) {
@@ -715,25 +817,37 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         const ImVec2 size = viewport->Size;
 
         // ---------------------------------------------------------- background
-        // Flat editorial background: near-black with one faint crimson wash.
-        dl->AddRectFilledMultiColor(origin, ImVec2(origin.x + size.x, origin.y + size.y), IM_COL32(13, 13, 16, 255),
-                                    IM_COL32(13, 13, 16, 255), IM_COL32(7, 7, 9, 255), IM_COL32(7, 7, 9, 255));
-        dl->AddRectFilledMultiColor(origin, ImVec2(origin.x + size.x, origin.y + 220.0f), alpha(kAccent, 0.09f),
-                                    alpha(kAccent, 0.09f), alpha(kAccent, 0.0f), alpha(kAccent, 0.0f));
+        // Near-black with two soft crimson glows (top left, bottom right of the
+        // content) so the cards have something to sit on.
+        dl->AddRectFilledMultiColor(origin, ImVec2(origin.x + size.x, origin.y + size.y), IM_COL32(14, 12, 16, 255),
+                                    IM_COL32(11, 10, 13, 255), IM_COL32(7, 7, 9, 255), IM_COL32(9, 8, 11, 255));
+        for (int i = 0; i < 10; ++i) {
+            const float t = static_cast<float>(i) / 10.0f;
+            dl->AddCircleFilled(ImVec2(origin.x + kRailWidth + 140.0f, origin.y + 40.0f), 420.0f * (1.0f - t),
+                                alpha(kAccent, 0.012f), 64);
+            dl->AddCircleFilled(ImVec2(origin.x + size.x - 180.0f, origin.y + size.y + 60.0f), 360.0f * (1.0f - t),
+                                alpha(kAccentAlt, 0.007f), 64);
+        }
 
         // ---------------------------------------------------------- title bar
-        // Soft top scrim first, so the wordmark and controls sit above it.
-        dl->AddRectFilledMultiColor(ImVec2(origin.x, origin.y), ImVec2(origin.x + size.x, origin.y + kTitleBar),
-                                    alpha(vp::theme::kVoid, 0.62f), alpha(vp::theme::kVoid, 0.62f),
-                                    alpha(vp::theme::kVoid, 0.0f), alpha(vp::theme::kVoid, 0.0f));
-
-        // Wordmark: bare ESPER in blood to rose, soft crimson wash behind it.
+        dl->AddLine(ImVec2(origin.x, origin.y + kTitleBar), ImVec2(origin.x + size.x, origin.y + kTitleBar), kPanelLine,
+                    1.0f);
         {
-            dl->AddRectFilled(ImVec2(origin.x + 12.0f, origin.y + 2.0f), ImVec2(origin.x + 132.0f, origin.y + 42.0f),
-                              alpha(kAccent, 0.10f), 12.0f);
-            vp::theme::drawGradientText(dl, vp::fonts().bold, 21.0f, ImVec2(origin.x + 20.0f, origin.y + 8.0f),
-                                        "ESPER", kAccent, kAccentAlt);
-            smallText(ImVec2(origin.x + 21.0f, origin.y + 30.0f), alpha(kAccentAlt, 0.75f), "loader v2 - 1.21.11");
+            // Logo tile + wordmark + version tag, vertically centred in the bar.
+            const ImVec2 logo(origin.x + 18.0f, origin.y + 10.0f);
+            const ImVec2 logoMax(logo.x + 24.0f, logo.y + 24.0f);
+            vp::theme::drawShadow(dl, logo, logoMax, 7.0f, alpha(kAccent, 0.6f), 6.0f, 5);
+            gradientFill(dl, logo, logoMax, kAccent, kAccentAlt, 7.0f, true);
+            dl->AddRect(logo, logoMax, alpha(IM_COL32_WHITE, 0.22f), 7.0f);
+            const ImU32 ink = IM_COL32(255, 255, 255, 245);
+            dl->AddRectFilled(ImVec2(logo.x + 7.0f, logo.y + 6.0f), ImVec2(logo.x + 9.5f, logo.y + 18.0f), ink, 1.0f);
+            for (int i = 0; i < 3; ++i) {
+                const float y = logo.y + 6.0f + i * 4.75f;
+                dl->AddRectFilled(ImVec2(logo.x + 7.0f, y), ImVec2(logo.x + (i == 1 ? 15.0f : 17.0f), y + 2.5f), ink, 1.0f);
+            }
+            boldText(ImVec2(logo.x + 34.0f, origin.y + 11.0f), 18.0f, kText, "ESPER");
+            const float markW = vp::fonts().bold->CalcTextSizeA(18.0f, FLT_MAX, 0.0f, "ESPER").x;
+            tag(dl, ImVec2(logo.x + 44.0f + markW, origin.y + 11.0f), "loader v2", kAccentAlt, false);
         }
 
         const bool closeClicked =
@@ -747,31 +861,27 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             ShowWindow(window, SW_MINIMIZE);
         }
 
-        // Left rail separator.
+        // ---------------------------------------------------------- nav rail
+        dl->AddRectFilledMultiColor(ImVec2(origin.x, origin.y + kTitleBar), ImVec2(origin.x + kRailWidth, origin.y + size.y),
+                                    IM_COL32(12, 11, 14, 230), IM_COL32(12, 11, 14, 200), IM_COL32(8, 8, 10, 200),
+                                    IM_COL32(8, 8, 10, 230));
         dl->AddLine(ImVec2(origin.x + kRailWidth, origin.y + kTitleBar),
                     ImVec2(origin.x + kRailWidth, origin.y + size.y), kPanelLine, 1.0f);
-
-        // ---------------------------------------------------------- nav rail
-        // Sidebar surface + labelled navigation.
-        dl->AddRectFilled(ImVec2(origin.x, origin.y + kTitleBar), ImVec2(origin.x + kRailWidth, origin.y + size.y),
-                          IM_COL32(10, 10, 12, 235));
-        smallText(ImVec2(origin.x + 24.0f, origin.y + 66.0f), alpha(kTextFaint, 0.9f), "MENU");
+        smallText(ImVec2(origin.x + 24.0f, origin.y + 66.0f), alpha(kTextFaint, 0.8f), "MENU");
         const float railTop = origin.y + 88.0f;
         railItem("##tab0", 0, &activeTab, origin.x, railTop, 0, "Home", time);
         railItem("##tab1", 1, &activeTab, origin.x, railTop + 44.0f, 3, "Settings", time);
 
-        // Sidebar footer: version + a quick link to the logs.
-        smallText(ImVec2(origin.x + 24.0f, origin.y + size.y - kFooter - 46.0f), alpha(kTextFaint, 0.9f),
-                  "Vesper 1.0  ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  1.21.11");
-        ImGui::SetCursorScreenPos(ImVec2(origin.x + 20.0f, origin.y + size.y - kFooter - 26.0f));
-        ImGui::PushFont(vp::fonts().smallFont);
-        ImGui::PushStyleColor(ImGuiCol_Button, vp::theme::vec4(kAccent, 0.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, vp::theme::vec4(kAccent, 0.14f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, vp::theme::vec4(kAccent, 0.24f));
-        ImGui::PushStyleColor(ImGuiCol_Text, vp::theme::vec4(kAccentAlt, 0.95f));
-        if (ImGui::Button("Open logs  >", ImVec2(110.0f, 20.0f))) openLogsFolder();
-        ImGui::PopStyleColor(4);
-        ImGui::PopFont();
+        // Sidebar footer: version card + a quick link to the logs.
+        {
+            const ImVec2 cardMin(origin.x + 12.0f, origin.y + size.y - 98.0f);
+            const ImVec2 cardMax(origin.x + kRailWidth - 12.0f, origin.y + size.y - 14.0f);
+            dl->AddRectFilled(cardMin, cardMax, alpha(IM_COL32_WHITE, 0.025f), 12.0f);
+            dl->AddRect(cardMin, cardMax, kBorder, 12.0f);
+            boldText(ImVec2(cardMin.x + 14.0f, cardMin.y + 12.0f), 14.0f, alpha(kText, 0.9f), "Vesper 1.0");
+            smallText(ImVec2(cardMin.x + 14.0f, cardMin.y + 32.0f), alpha(kTextFaint, 0.9f), "Fabric 1.21.11");
+            if (linkButton("Open logs", ImVec2(cardMin.x + 8.0f, cardMax.y - 30.0f), kAccentAlt)) openLogsFolder();
+        }
 
         // ---------------------------------------------------------- geometry
         const float contentX = origin.x + kRailWidth + 26.0f;
@@ -800,38 +910,50 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             const ImVec2 heroMin(contentX, topY);
             const ImVec2 heroMax(contentX + contentW, topY + 196.0f);
 
-            noShadow(dl, heroMin, heroMax, 24.0f, alpha(kAccent, 0.30f), 22.0f, 8);
-            flatGlass(dl, heroMin, heroMax, 24.0f, alpha(vp::theme::kPanelSoft, 0.80f),
-                                 alpha(vp::theme::kPanel, 0.92f), 0.7f);
+            flatCard(dl, heroMin, heroMax, 18.0f, false);
+            // Crimson wash fading out from the wordmark side.
+            gradientFill(dl, heroMin, heroMax, alpha(kAccent, 0.16f), alpha(kAccent, 0.0f), 18.0f, true);
+            dl->AddRect(heroMin, heroMax, kBorder, 18.0f);
 
-            smallText(ImVec2(heroMin.x + 26.0f, heroMin.y + 22.0f), alpha(kAccentAlt, 0.9f), "HOME");
+            tag(dl, ImVec2(heroMin.x + 26.0f, heroMin.y + 22.0f), "MINECRAFT 1.21.11", kAccentAlt);
 
-            ImGui::PushFont(vp::fonts().display);
-            vp::theme::drawGradientText(dl, vp::fonts().display, 54.0f, ImVec2(heroMin.x + 24.0f, heroMin.y + 38.0f),
-                                        "ESPER", kAccent, alpha(kAccentAlt, 0.95f));
+            // 40px ~ the display atlas' native raster size, so it stays crisp.
+            ImGui::PushFont(vp::fonts().display); // drawGradientText measures with the current font
+            vp::theme::drawGradientText(dl, vp::fonts().display, 40.0f, ImVec2(heroMin.x + 24.0f, heroMin.y + 52.0f),
+                                        "ESPER", kAccentAlt, kAccent);
             ImGui::PopFont();
-
-            smallText(ImVec2(heroMin.x + 27.0f, heroMin.y + 106.0f), alpha(kTextDim, 0.95f),
-                      "Minecraft 1.21.11 (Fabric) client  ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  pick a game below and inject");
+            const std::string subtitle = std::string("Fabric client") + kDot + "pick a game below and inject";
+            regText(ImVec2(heroMin.x + 27.0f, heroMin.y + 100.0f), alpha(kTextDim, 0.95f), subtitle.c_str());
 
             // Status ring: fills as the injection advances.
             {
-                const ImVec2 ring(heroMax.x - 84.0f, heroMin.y + 92.0f);
+                const float ringR = 32.0f;
+                const ImVec2 ring(heroMax.x - 66.0f, heroMin.y + 62.0f);
                 float ringValue = 0.0f;
                 if (phase == static_cast<int>(Phase::Scanning)) ringValue = 0.35f;
                 else if (phase == static_cast<int>(Phase::Injecting)) ringValue = 0.7f;
                 else if (done) ringValue = 1.0f;
-                dl->AddCircle(ring, 38.0f, IM_COL32(255, 255, 255, 18), 64, 6.0f);
-                const ImU32 ringColor = phase == static_cast<int>(Phase::Failed) ? kDanger : (done ? kAccentMint : kAccent);
+                const bool failed = phase == static_cast<int>(Phase::Failed);
+                const ImU32 ringColor = failed ? kDanger : (done ? kAccentMint : kAccentAlt);
+                dl->AddCircleFilled(ring, ringR + 6.0f, alpha(kInset, 0.85f), 48);
+                dl->AddCircle(ring, ringR, IM_COL32(255, 255, 255, 16), 64, 5.0f);
                 if (ringValue > 0.0f) {
-                    vp::ui::ProgressRing(dl, ring, 38.0f, ringValue, ringColor, 6.0f);
-                } else if (phase == static_cast<int>(Phase::Failed)) {
-                    dl->AddCircle(ring, 38.0f, alpha(kDanger, 0.8f), 64, 6.0f);
+                    vp::ui::ProgressRing(dl, ring, ringR, ringValue, ringColor, 5.0f);
+                } else if (failed) {
+                    dl->AddCircle(ring, ringR, alpha(kDanger, 0.8f), 64, 5.0f);
                 }
-                const char* ringLabel = done ? "ready" : (busy ? "working" : (phase == static_cast<int>(Phase::Failed) ? "failed" : "idle"));
-                const ImVec2 labelSize = vp::fonts().smallFont->CalcTextSizeA(13.0f, FLT_MAX, 0.0f, ringLabel);
-                dl->AddText(vp::fonts().smallFont, 13.0f, ImVec2(ring.x - labelSize.x * 0.5f, ring.y - 7.0f),
-                            done ? kAccentMint : kTextDim, ringLabel);
+                if (done) checkMark(dl, ImVec2(ring.x, ring.y - 6.0f), 7.0f, kAccentMint, 2.4f);
+                else if (busy) spinner(dl, ImVec2(ring.x, ring.y - 6.0f), 7.0f, kAccentAlt, time, 2.0f);
+                else if (failed) {
+                    dl->AddLine(ImVec2(ring.x - 5.0f, ring.y - 11.0f), ImVec2(ring.x + 5.0f, ring.y - 1.0f), kDanger, 2.2f);
+                    dl->AddLine(ImVec2(ring.x + 5.0f, ring.y - 11.0f), ImVec2(ring.x - 5.0f, ring.y - 1.0f), kDanger, 2.2f);
+                } else {
+                    dl->AddCircleFilled(ImVec2(ring.x, ring.y - 6.0f), 3.5f, alpha(kTextFaint, 0.9f), 12);
+                }
+                const char* ringLabel = done ? "ready" : (busy ? "working" : (failed ? "failed" : "idle"));
+                const ImVec2 labelSize = vp::fonts().smallFont->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, ringLabel);
+                dl->AddText(vp::fonts().smallFont, 12.0f, ImVec2(ring.x - labelSize.x * 0.5f, ring.y + 6.0f),
+                            done ? kAccentMint : (failed ? kDanger : kTextDim), ringLabel);
             }
 
             // Stage pills.
@@ -844,46 +966,55 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                 stage = 1.0f;
             }
 
-            const float pillY = heroMin.y + 146.0f;
-            stagePill(dl, ImVec2(heroMin.x + 26.0f, pillY), "locate jvm", stage >= 0.15f, busy && stage < 0.15f, time);
-            stagePill(dl, ImVec2(heroMin.x + 120.0f, pillY), "attach", stage >= 0.45f,
-                      busy && stage >= 0.15f && stage < 0.45f, time);
-            stagePill(dl, ImVec2(heroMin.x + 214.0f, pillY), "resolve", stage >= 0.80f,
-                      busy && stage >= 0.45f && stage < 0.80f, time);
-            stagePill(dl, ImVec2(heroMin.x + 308.0f, pillY), "loaded", done, false, time);
+            // Stepper across the bottom of the card, on an inset strip.
+            const ImVec2 stripMin(heroMin.x + 14.0f, heroMin.y + 130.0f);
+            const ImVec2 stripMax(heroMax.x - 14.0f, heroMax.y - 12.0f);
+            dl->AddRectFilled(stripMin, stripMax, alpha(kInset, 0.75f), 12.0f);
+            dl->AddRect(stripMin, stripMax, alpha(IM_COL32_WHITE, 0.04f), 12.0f);
+            const float stepSpacing = (stripMax.x - stripMin.x - 80.0f) / 3.0f;
+            const float stepX = stripMin.x + 40.0f - 11.0f;
+            const float stepY = stripMin.y + 9.0f;
+            stagePill(dl, ImVec2(stepX, stepY), "locate jvm", stage >= 0.15f, busy && stage < 0.15f, time, 1,
+                      stepSpacing);
+            stagePill(dl, ImVec2(stepX + stepSpacing, stepY), "attach", stage >= 0.45f,
+                      busy && stage >= 0.15f && stage < 0.45f, time, 2, stepSpacing);
+            stagePill(dl, ImVec2(stepX + stepSpacing * 2.0f, stepY), "resolve", stage >= 0.80f,
+                      busy && stage >= 0.45f && stage < 0.80f, time, 3, stepSpacing);
+            stagePill(dl, ImVec2(stepX + stepSpacing * 3.0f, stepY), "loaded", done, false, time, 4, 0.0f);
 
             // ------------------------------------------------------ sessions
-            smallText(ImVec2(contentX + 4.0f, topY + 216.0f), alpha(kTextFaint, 1.0f), "SESSIONS");
+            boldText(ImVec2(contentX + 2.0f, topY + 212.0f), 15.0f, alpha(kText, 0.92f), "Sessions");
             {
-                ImGui::SetCursorScreenPos(ImVec2(contentX + contentW - 70.0f, topY + 211.0f));
-                ImGui::PushFont(vp::fonts().smallFont);
-                ImGui::PushStyleColor(ImGuiCol_Button, vp::theme::vec4(kAccent, 0.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, vp::theme::vec4(kAccent, 0.18f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonActive, vp::theme::vec4(kAccent, 0.30f));
-                ImGui::PushStyleColor(ImGuiCol_Text, vp::theme::vec4(kAccentAlt, 0.95f));
-                if (ImGui::Button("rescan", ImVec2(66.0f, 20.0f))) {
+                char count[16];
+                snprintf(count, sizeof(count), "%d", static_cast<int>(g_sessions.size()));
+                const float labelW = vp::fonts().bold->CalcTextSizeA(15.0f, FLT_MAX, 0.0f, "Sessions").x;
+                tag(dl, ImVec2(contentX + labelW + 12.0f, topY + 211.0f), count,
+                    g_sessions.empty() ? kTextFaint : kAccentMint, false);
+                if (linkButton("rescan", ImVec2(contentX + contentW - 74.0f, topY + 209.0f), kAccentAlt)) {
                     rescanSessions();
                     g_lastScan = time;
                     logActivity(std::to_string(g_sessions.size()) + " game(s) found");
                 }
-                ImGui::PopStyleColor(4);
-                ImGui::PopFont();
             }
 
             const float rowY = topY + 240.0f;
             const float rowH = 62.0f;
             if (g_sessions.empty()) {
+                // Fills the space two session rows would take, so nothing jumps
+                // when a game appears.
                 const ImVec2 min(contentX, rowY);
-                const ImVec2 max(min.x + contentW, min.y + rowH);
-                flatGlass(dl, min, max, 16.0f, alpha(vp::theme::kPanelSoft, 0.50f),
-                                     alpha(vp::theme::kPanel, 0.72f), 0.35f);
-                const float pulse = 0.5f + 0.5f * std::sin(time * 2.2f);
-                dl->AddCircle(ImVec2(min.x + 32.0f, min.y + rowH * 0.5f), 9.0f + pulse * 5.0f,
-                              alpha(kAccentAlt, 0.45f * (1.0f - pulse)), 24, 1.4f);
-                dl->AddCircleFilled(ImVec2(min.x + 32.0f, min.y + rowH * 0.5f), 4.0f, alpha(kAccentAlt, 0.8f), 12);
-                boldText(ImVec2(min.x + 62.0f, min.y + 13.0f), 14.0f, alpha(kText, 0.9f), "Waiting for Minecraft");
-                smallText(ImVec2(min.x + 62.0f, min.y + 34.0f), alpha(kTextFaint, 0.95f),
-                          "start 1.21.11 (Fabric) - it shows up here on its own");
+                const ImVec2 max(min.x + contentW, min.y + rowH * 2.0f + 10.0f);
+                flatCard(dl, min, max, 14.0f, false);
+                const ImVec2 c(min.x + 52.0f, (min.y + max.y) * 0.5f);
+                for (int ring = 0; ring < 2; ++ring) {
+                    const float p = std::fmod(time * 0.6f + ring * 0.5f, 1.0f);
+                    dl->AddCircle(c, 8.0f + p * 22.0f, alpha(kAccentAlt, 0.5f * (1.0f - p)), 32, 1.4f);
+                }
+                dl->AddCircleFilled(c, 14.0f, alpha(kAccent, 0.22f), 24);
+                dl->AddCircleFilled(c, 5.0f, kAccentAlt, 16);
+                boldText(ImVec2(min.x + 96.0f, c.y - 22.0f), 16.0f, alpha(kText, 0.95f), "Waiting for Minecraft");
+                const std::string hint = std::string("start 1.21.11 (Fabric)") + kDot + "it shows up here on its own";
+                smallText(ImVec2(min.x + 96.0f, c.y + 4.0f), alpha(kTextFaint, 0.95f), hint.c_str());
             }
             const int shown = static_cast<int>(std::min<size_t>(g_sessions.size(), 2));
             for (int i = 0; i < shown; ++i) {
@@ -904,26 +1035,26 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
                 const ImVec2 tile(min.x + 14.0f, min.y + 13.0f);
                 const ImVec2 tileMax(tile.x + 36.0f, tile.y + 36.0f);
-                vp::theme::gradientRect(dl, tile, tileMax, alpha(kAccent, selected ? 0.60f : 0.30f),
-                                        alpha(kAccentAlt, selected ? 0.45f : 0.20f), 10.0f);
-                dl->AddRect(tile, tileMax, alpha(IM_COL32(255, 255, 255, 255), 0.14f), 10.0f);
-                boldText(ImVec2(tile.x + 11.0f, tile.y + 9.0f), 16.0f, alpha(kText, 0.85f), "M");
+                gradientFill(dl, tile, tileMax, alpha(kAccent, selected ? 0.85f : 0.35f),
+                             alpha(kAccentAlt, selected ? 0.70f : 0.22f), 10.0f, false);
+                dl->AddRect(tile, tileMax, alpha(IM_COL32(255, 255, 255, 255), 0.16f), 10.0f);
+                // Little grass-block glyph instead of a letter.
+                dl->AddRectFilled(ImVec2(tile.x + 10.0f, tile.y + 10.0f), ImVec2(tileMax.x - 10.0f, tileMax.y - 10.0f),
+                                  alpha(kText, 0.25f), 3.0f);
+                dl->AddRectFilled(ImVec2(tile.x + 10.0f, tile.y + 10.0f), ImVec2(tileMax.x - 10.0f, tile.y + 16.0f),
+                                  alpha(kText, 0.85f), 3.0f, ImDrawFlags_RoundCornersTop);
 
                 std::string title = session.title.empty() ? std::string("Minecraft") : session.title;
                 if (title.size() > 38) title = title.substr(0, 36) + "...";
-                boldText(ImVec2(min.x + 62.0f, min.y + 13.0f), 14.0f, kText, title.c_str());
-                const std::string sub = (session.exeName.empty() ? std::string("java") : session.exeName) + "  ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  pid " +
-                                        std::to_string(session.pid) + (selected ? "  ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  double-click to inject" : "");
+                boldText(ImVec2(min.x + 62.0f, min.y + 12.0f), 15.0f, kText, title.c_str());
+                const std::string sub = (session.exeName.empty() ? std::string("java") : session.exeName) + kDot + "pid " +
+                                        std::to_string(session.pid) + (selected ? std::string(kDot) + "double-click to inject" : "");
                 smallText(ImVec2(min.x + 62.0f, min.y + 34.0f), alpha(kTextFaint, 0.95f), sub.c_str());
 
                 const char* chip = injected ? "injected" : (selected ? "selected" : "detected");
-                const ImU32 chipColor = injected ? kAccentMint : (selected ? kAccent : kAccentAlt);
-                const float chipW = 30.0f + static_cast<float>(std::strlen(chip)) * 6.0f;
-                const ImVec2 chipMin(max.x - chipW - 18.0f, min.y + 20.0f);
-                dl->AddRectFilled(chipMin, ImVec2(chipMin.x + chipW, chipMin.y + 22.0f), alpha(chipColor, 0.13f), 11.0f);
-                dl->AddRect(chipMin, ImVec2(chipMin.x + chipW, chipMin.y + 22.0f), alpha(chipColor, 0.34f), 11.0f);
-                dl->AddCircleFilled(ImVec2(chipMin.x + 12.0f, chipMin.y + 11.0f), 2.6f, chipColor, 12);
-                smallText(ImVec2(chipMin.x + 20.0f, chipMin.y + 5.0f), alpha(chipColor, 0.95f), chip);
+                const ImU32 chipColor = injected ? kAccentMint : (selected ? kAccentAlt : kTextDim);
+                const float chipW = vp::fonts().smallFont->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, chip).x + 28.0f;
+                tag(dl, ImVec2(max.x - chipW - 18.0f, min.y + 20.0f), chip, chipColor);
             }
             if (g_sessions.size() > 2) {
                 char more[48];
@@ -932,7 +1063,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             }
 
             // Quick actions: real shortcuts, all clickable.
-            smallText(ImVec2(contentX + 4.0f, topY + 398.0f), alpha(kTextFaint, 1.0f), "QUICK ACTIONS");
+            boldText(ImVec2(contentX + 2.0f, topY + 394.0f), 15.0f, alpha(kText, 0.92f), "Quick actions");
             struct Action {
                 const char* title;
                 const char* hint;
@@ -965,12 +1096,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                 }
                 const bool hovered = ImGui::IsItemHovered();
                 ImGui::PopID();
-                iconGlyph(dl, actions[i].icon, ImVec2(min.x + 22.0f, min.y + 22.0f), 7.0f,
-                          hovered ? kText : alpha(vp::theme::accentFor(i + 1), 0.95f), 1.5f);
-                smallText(ImVec2(min.x + 38.0f, min.y + 15.0f), alpha(kText, 0.95f), actions[i].title);
-                smallText(ImVec2(min.x + 16.0f, min.y + 38.0f), alpha(kTextFaint, 0.95f), actions[i].hint);
-                dl->AddText(vp::fonts().smallFont, 14.0f, ImVec2(max.x - 22.0f, min.y + 13.0f),
-                            alpha(kTextFaint, hovered ? 0.95f : 0.45f), ">");
+                const ImU32 tint = i == 0 ? kAccentAlt : (i == 1 ? kAccentPink : kAccentMint);
+                const ImVec2 iconC(min.x + 31.0f, min.y + 31.0f);
+                dl->AddRectFilled(ImVec2(iconC.x - 15.0f, iconC.y - 15.0f), ImVec2(iconC.x + 15.0f, iconC.y + 15.0f),
+                                  alpha(tint, hovered ? 0.22f : 0.12f), 9.0f);
+                iconGlyph(dl, actions[i].icon, iconC, 6.5f, tint, 1.5f);
+                boldText(ImVec2(min.x + 56.0f, min.y + 13.0f), 14.0f, alpha(kText, 0.95f), actions[i].title);
+                smallText(ImVec2(min.x + 56.0f, min.y + 33.0f), alpha(kTextFaint, 0.95f), actions[i].hint);
+                chevron(dl, ImVec2(max.x - 18.0f + (hovered ? 2.0f : 0.0f), min.y + 31.0f), 4.0f,
+                        alpha(kTextDim, hovered ? 0.95f : 0.4f));
             }
         }
 
@@ -1014,12 +1148,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             const std::wstring dll = activeDll();
             const bool dllFound = fileExists(dll);
             smallText(ImVec2(dllMin.x + 22.0f, dllMin.y + 16.0f), alpha(kTextFaint, 1.0f),
-                      g_settings.customDll.empty() ? "CLIENT DLL  ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  default" : "CLIENT DLL  ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  custom");
+                      (std::string("CLIENT DLL") + kDot + (g_settings.customDll.empty() ? "default" : "custom")).c_str());
             ImGui::PushFont(vp::fonts().smallFont);
             ImGui::PushStyleColor(ImGuiCol_Text, vp::theme::vec4(dllFound ? kTextDim : kDanger, 0.95f));
             ImGui::SetCursorScreenPos(ImVec2(dllMin.x + 22.0f, dllMin.y + 34.0f));
             ImGui::PushTextWrapPos(dllMax.x - 22.0f);
-            ImGui::TextUnformatted((narrowPath(dll) + (dllFound ? "  ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  " + fileStamp(dll) : "  ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  missing")).c_str());
+            ImGui::TextUnformatted((narrowPath(dll) + kDot + (dllFound ? fileStamp(dll) : std::string("missing"))).c_str());
             ImGui::PopTextWrapPos();
             ImGui::PopStyleColor();
             ImGui::PopFont();
@@ -1076,17 +1210,19 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             const ImVec2 panelMin(origin.x + size.x - kSideWidth + 14.0f, topY);
             const ImVec2 panelMax(origin.x + size.x - 18.0f, origin.y + size.y - kFooter - 12.0f);
 
-            noShadow(dl, panelMin, panelMax, 24.0f, alpha(kAccentPink, 0.20f), 20.0f, 7);
-            flatGlass(dl, panelMin, panelMax, 24.0f, alpha(vp::theme::kPanelSoft, 0.86f),
-                                 alpha(vp::theme::kPanel, 0.94f), 0.8f);
+            flatCard(dl, panelMin, panelMax, 18.0f, false);
 
-            smallText(ImVec2(panelMin.x + 22.0f, panelMin.y + 22.0f), alpha(kTextFaint, 1.0f), "CLIENT");
-            boldText(ImVec2(panelMin.x + 22.0f, panelMin.y + 38.0f), 22.0f, kAccentAlt, "Esper");
-            smallText(ImVec2(panelMin.x + 22.0f, panelMin.y + 68.0f), alpha(kTextFaint, 0.95f),
-                      "1.21.11 ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· fabric ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· injected dll");
+            smallText(ImVec2(panelMin.x + 22.0f, panelMin.y + 20.0f), alpha(kTextFaint, 1.0f), "CLIENT");
+            boldText(ImVec2(panelMin.x + 22.0f, panelMin.y + 36.0f), 22.0f, kText, "Esper");
+            smallText(ImVec2(panelMin.x + 22.0f, panelMin.y + 64.0f), alpha(kTextFaint, 0.95f),
+                      (std::string("1.21.11") + kDot + "fabric" + kDot + "injected dll").c_str());
 
-            // Status row.
+            // Status block on an inset plate: dot + state, message, progress.
             const float statusY = panelMin.y + 104.0f;
+            dl->AddRectFilled(ImVec2(panelMin.x + 12.0f, statusY - 14.0f), ImVec2(panelMax.x - 12.0f, statusY + 92.0f),
+                              alpha(kInset, 0.8f), 12.0f);
+            dl->AddRect(ImVec2(panelMin.x + 12.0f, statusY - 14.0f), ImVec2(panelMax.x - 12.0f, statusY + 92.0f),
+                        alpha(IM_COL32_WHITE, 0.04f), 12.0f);
             const ImU32 statusColor = phase == static_cast<int>(Phase::Failed) ? kDanger
                                        : done                               ? kAccentMint
                                        : busy                               ? kAccentAlt
@@ -1119,12 +1255,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                                    : (done ? 1.0f : 0.0f);
             progress.step(dt, 40.0f, 12.0f);
 
-            const ImVec2 barMin(panelMin.x + 22.0f, panelMin.y + 186.0f);
-            const ImVec2 barMax(panelMax.x - 22.0f, barMin.y + 5.0f);
+            const ImVec2 barMin(panelMin.x + 22.0f, panelMin.y + 180.0f);
+            const ImVec2 barMax(panelMax.x - 22.0f, barMin.y + 6.0f);
             dl->AddRectFilled(barMin, barMax, alpha(IM_COL32(255, 255, 255, 255), 0.06f), 3.0f);
-            if (progress.value > 0.001f) {
-                dl->AddRectFilled(barMin, ImVec2(barMin.x + (barMax.x - barMin.x) * progress.value, barMax.y),
-                                  alpha(kAccentAlt, 0.9f), 3.0f);
+            if (progress.value > 0.02f) {
+                const ImVec2 fillMax(barMin.x + (barMax.x - barMin.x) * std::min(progress.value, 1.0f), barMax.y);
+                const bool okFill = done && phase != static_cast<int>(Phase::Failed);
+                dl->AddRectFilled(ImVec2(barMin.x, barMin.y - 2.0f), ImVec2(fillMax.x, fillMax.y + 2.0f),
+                                  alpha(okFill ? kAccentMint : kAccentAlt, 0.12f), 5.0f);
+                gradientFill(dl, barMin, fillMax, okFill ? kAccentMint : kAccent, okFill ? kAccentMint : kAccentAlt, 3.0f,
+                             true);
             }
 
             // Real status rows: the DLL that will be injected, and the target.
@@ -1141,23 +1281,41 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                                              g_selectedPid != 0 ? kAccentMint : kTextFaint};
                 for (int i = 0; i < 2; ++i) {
                     const float rowY = barMin.y + 34.0f + i * 30.0f;
-                    dl->AddCircleFilled(ImVec2(barMin.x + 4.0f, rowY + 6.0f), 2.6f, alpha(statColors[i], 0.85f), 12);
-                    smallText(ImVec2(barMin.x + 14.0f, rowY), alpha(kTextDim, 0.9f), statNames[i]);
+                    if (i > 0) {
+                        dl->AddLine(ImVec2(barMin.x, rowY - 8.0f), ImVec2(barMax.x, rowY - 8.0f), kPanelLine, 1.0f);
+                    }
+                    dl->AddCircleFilled(ImVec2(barMin.x + 4.0f, rowY + 7.0f), 3.0f, alpha(statColors[i], 0.9f), 12);
+                    smallText(ImVec2(barMin.x + 16.0f, rowY), alpha(kTextDim, 0.95f), statNames[i]);
                     ImGui::PushFont(vp::fonts().smallFont);
                     const float valueWidth = ImGui::CalcTextSize(statValues[i].c_str()).x;
                     ImGui::PopFont();
-                    smallText(ImVec2(barMax.x - valueWidth, rowY), alpha(kTextFaint, 0.9f), statValues[i].c_str());
+                    smallText(ImVec2(barMax.x - valueWidth, rowY), alpha(kText, 0.8f), statValues[i].c_str());
                 }
             }
 
-            // Activity log, newest first.
+            // Activity log, newest first: timestamp dimmed, text brighter.
             smallText(ImVec2(barMin.x, barMin.y + 100.0f), alpha(kTextFaint, 0.85f), "ACTIVITY");
             {
+                const float logTop = barMin.y + 120.0f;
+                const float logBottom = panelMax.y - 54.0f - 58.0f - 14.0f;
+                dl->AddRectFilled(ImVec2(panelMin.x + 12.0f, logTop - 6.0f), ImVec2(panelMax.x - 12.0f, logBottom),
+                                  alpha(kInset, 0.6f), 10.0f);
                 const std::vector<std::string> lines = activity();
-                for (size_t i = 0; i < lines.size() && i < 6; ++i) {
-                    smallText(ImVec2(barMin.x, barMin.y + 118.0f + i * 17.0f),
-                              alpha(i == 0 ? kTextDim : kTextFaint, i == 0 ? 0.95f : 0.75f), lines[i].c_str());
+                dl->PushClipRect(ImVec2(panelMin.x + 12.0f, logTop - 6.0f), ImVec2(panelMax.x - 16.0f, logBottom), true);
+                const size_t fit = static_cast<size_t>(std::max(0.0f, (logBottom - logTop - 4.0f) / 18.0f));
+                for (size_t i = 0; i < lines.size() && i < fit; ++i) {
+                    const float ly = logTop + i * 18.0f;
+                    const float fadeOut = 1.0f - 0.12f * static_cast<float>(i);
+                    const std::string& line = lines[i];
+                    const size_t gap = line.find("  ");
+                    const std::string stamp = gap == std::string::npos ? std::string() : line.substr(0, gap);
+                    const std::string body = gap == std::string::npos ? line : line.substr(gap + 2);
+                    dl->AddText(vp::fonts().smallFont, 12.0f, ImVec2(barMin.x, ly + 1.0f), alpha(kTextFaint, 0.8f * fadeOut),
+                                stamp.c_str());
+                    smallText(ImVec2(barMin.x + 58.0f, ly), alpha(i == 0 ? kText : kTextDim, 0.95f * fadeOut),
+                              body.c_str());
                 }
+                dl->PopClipRect();
             }
 
             // Inject button.
@@ -1183,7 +1341,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             glow.target = busy ? 1.0f : 0.0f;
             glow.step(dt, 30.0f, 10.0f);
             ImGui::BeginDisabled(busy);
-            if (vp::ui::AccentButton("##inject", label, buttonSize, from, to, 16.0f)) {
+            if (primaryButton("##inject", label, ImVec2(panelMin.x + 22.0f, panelMax.y - buttonSize.y - 58.0f),
+                              buttonSize, from, to, busy ? 1 : (done ? 2 : 0), time)) {
                 startInjection();
             }
             ImGui::EndDisabled();
@@ -1207,12 +1366,25 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         }
 
         // ---------------------------------------------------------- footer
-        dl->AddLine(ImVec2(origin.x, origin.y + size.y - kFooter),
+        dl->AddLine(ImVec2(origin.x + kRailWidth, origin.y + size.y - kFooter),
                     ImVec2(origin.x + size.x, origin.y + size.y - kFooter), kPanelLine, 1.0f);
-        smallText(ImVec2(origin.x + kRailWidth + 26.0f, origin.y + size.y - 27.0f), alpha(kTextFaint, 0.55f),
-                  "esc to close  ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  enter to inject  ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  drag the top bar to move");
-        smallText(ImVec2(origin.x + size.x - 120.0f, origin.y + size.y - 27.0f), alpha(kTextFaint, 0.55f),
-                  "single player + servers");
+        {
+            // Keyboard hints as little keycaps.
+            float fx = origin.x + kRailWidth + 26.0f;
+            const float fy = origin.y + size.y - 32.0f;
+            const char* keys[3][2] = {{"esc", "close"}, {"enter", "inject"}, {"drag", "top bar to move"}};
+            for (const auto& key : keys) {
+                const float kw = vp::fonts().smallFont->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, key[0]).x + 14.0f;
+                dl->AddRectFilled(ImVec2(fx, fy), ImVec2(fx + kw, fy + 20.0f), alpha(IM_COL32_WHITE, 0.05f), 5.0f);
+                dl->AddRect(ImVec2(fx, fy), ImVec2(fx + kw, fy + 20.0f), alpha(IM_COL32_WHITE, 0.10f), 5.0f);
+                dl->AddText(vp::fonts().smallFont, 12.0f, ImVec2(fx + 7.0f, fy + 3.0f), alpha(kTextDim, 0.9f), key[0]);
+                smallText(ImVec2(fx + kw + 7.0f, fy + 2.0f), alpha(kTextFaint, 0.8f), key[1]);
+                fx += kw + 7.0f + vp::fonts().smallFont->CalcTextSizeA(13.0f, FLT_MAX, 0.0f, key[1]).x + 20.0f;
+            }
+            const char* scope = "single player + servers";
+            const float sw = vp::fonts().smallFont->CalcTextSizeA(13.0f, FLT_MAX, 0.0f, scope).x;
+            smallText(ImVec2(origin.x + size.x - sw - 22.0f, fy + 2.0f), alpha(kTextFaint, 0.7f), scope);
+        }
 
         // ---------------------------------------------------------- splash
         {

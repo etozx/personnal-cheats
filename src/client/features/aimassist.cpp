@@ -1,4 +1,4 @@
-﻿#include "client/features/aimassist.h"
+#include "client/features/aimassist.h"
 
 #include "client/core/config.h"
 #include "client/core/game.h"
@@ -188,7 +188,6 @@ void AimAssist::onTick(JNIEnv* env) {
         return;
     }
 
-    rotations::begin(env, player);
 
     jobject target = nullptr;
     double distance = 0.0;
