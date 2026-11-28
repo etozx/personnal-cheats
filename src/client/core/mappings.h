@@ -112,6 +112,7 @@ inline constexpr MethodSpec kEntityIsOnGround{{"method_24828", "aZ", "isOnGround
 inline constexpr FieldSpec kFieldOnGround{{"field_1624", "onGround", "onGround"}, false};
 inline constexpr FieldSpec kFieldFallDistance{{"field_1623", "fallDistance", "fallDistance"}, false};
 inline constexpr MethodSpec kEntitySetNoGravity{{"method_5875", "a", "setNoGravity"}, 1, 'V'};
+inline constexpr FieldSpec kEntityNoClip{{"field_6004", "K", "noClip"}, false};
 inline constexpr MethodSpec kSquaredDistanceTo{{"method_5858", "g", "squaredDistanceTo"}, 1, 'D'};
 
 // ------------------------------------------------------------ living entity
@@ -159,7 +160,9 @@ inline constexpr MethodSpec kRenderLabelIfPresent{{"method_3926", "b", "renderLa
 inline constexpr MethodSpec kGetPlayers{{"method_18456", "E", "getPlayers"}, 0, 'O'};
 inline constexpr MethodSpec kGetEntities{{"method_18112", "f", "getEntities"}, 0, 'O'};
 inline constexpr MethodSpec kGetString{{"method_54100", "a", "getString"}, 0, 'S'};
-inline constexpr MethodSpec kGameProfileGetName{{"getName", "getName", "getName"}, 0, 'S'};
+// GameProfile became a Java record in recent authlib, so the accessor is
+// `name()` rather than `getName()`. Keep both so the client runs on either.
+inline constexpr MethodSpec kGameProfileGetName{{"getName", "name", nullptr}, 0, 'S'};
 
 // ------------------------------------------------------------------- vectors
 inline constexpr FieldSpec kVec3dX{{"field_1352", "g", "x"}, false};
