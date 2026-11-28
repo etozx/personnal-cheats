@@ -1,4 +1,4 @@
-﻿#include "client/ui/menu.h"
+#include "client/ui/menu.h"
 #include "client/ui/clickgui.h"
 
 #include "client/core/config.h"
@@ -295,6 +295,7 @@ void drawFreecamTab(float width) {
                                                              : "Camera override unavailable - try restarting",
                   &s.freecamEnabled, width);
         sliderRow("speed", "Flight speed", &s.freecamSpeed, 0.2f, 5.0f, "%.2fx", width);
+        toggleRow("clamp", "Stay near body", "Keep the camera within 64 blocks of you", &s.freecamClamp, width);
         endCard(card);
     }
 

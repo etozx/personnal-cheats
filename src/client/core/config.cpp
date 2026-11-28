@@ -67,6 +67,7 @@ void loadConfig() {
         else if (is("esp.boxWidth")) s.espBoxWidth = static_cast<float>(atof(value));
         else if (is("freecam.enabled")) s.freecamEnabled = readBool(value);
         else if (is("freecam.speed")) s.freecamSpeed = static_cast<float>(atof(value));
+        else if (is("freecam.clamp")) s.freecamClamp = readBool(value);
         else if (is("totem.enabled")) s.autoTotemEnabled = readBool(value);
         else if (is("totem.delay")) s.autoTotemDelay = atoi(value);
         else if (is("totem.health")) s.autoTotemHealth = static_cast<float>(atof(value));
@@ -224,6 +225,7 @@ void saveConfig() {
     
     fprintf(file, "freecam.enabled=%d\n", s.freecamEnabled);
     fprintf(file, "freecam.speed=%.2f\n", s.freecamSpeed);
+    fprintf(file, "freecam.clamp=%d\n", s.freecamClamp);
     
     fprintf(file, "totem.enabled=%d\n", s.autoTotemEnabled);
     fprintf(file, "totem.delay=%d\n", s.autoTotemDelay);

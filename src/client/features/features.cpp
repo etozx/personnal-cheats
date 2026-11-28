@@ -57,6 +57,17 @@ jobject g_camEntity = nullptr;
 jfieldID g_fCameraEntity = nullptr;
 bool g_bodyLocked = false;
 float g_bodyYaw = 0.0f;
+
+jobject g_camWorld = nullptr;
+jfieldID g_fCurrentScreen = nullptr;
+jfieldID g_fNoClip = nullptr;
+jfieldID g_fKeys[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+jmethodID g_mSetPos = nullptr;
+jmethodID g_mSetYaw = nullptr;
+jmethodID g_mSetPitch = nullptr;
+jmethodID g_mSetInvisible = nullptr;
+jmethodID g_mSetPressed = nullptr;
+bool g_camResolved = false;
 float g_bodyPitch = 0.0f;
 
 // action bookkeeping
@@ -273,152 +284,161 @@ void drawNameCensors(ImDrawList* drawList) {
 }
 
 // --------------------------------------------------------------- freecam
-void releaseFreecam(JNIEnv* env) {
-    g_bodyLocked = false;
-    if (!g_camEntity) return;
+// The carrier is an ArmorStand that is never added to the world: no tick, no
+// gravity, no collision, nothing to unwind but the reference. Its pose is
+// written every frame and vanilla Camera.update() follows it, so the camera
+// maths is untouched and no breakpoint is needed.
+
+void freecamTeardown(JNIEnv* env) {
     if (env) {
         jobject mcObj = game().mcObject();
         jobject player = game().currentPlayer(env);
         if (mcObj && g_fCameraEntity && player) env->SetObjectField(mcObj, g_fCameraEntity, player);
         if (player) env->DeleteLocalRef(player);
-        env->DeleteGlobalRef(g_camEntity);
+        if (g_camEntity) env->DeleteGlobalRef(g_camEntity);
+        if (g_camWorld) env->DeleteGlobalRef(g_camWorld);
+        env->ExceptionClear();
     }
     g_camEntity = nullptr;
+    g_camWorld = nullptr;
+    g_camResolved = false;
+    g_freePositionValid = false;
+    g_bodyLocked = false;
 }
+
+void releaseFreecam(JNIEnv* env) { freecamTeardown(env); }
 
 void updateFreecam(JNIEnv* env) {
     client::Settings& settings = client::settings();
-    TickHook& hook = TickHook::instance();
     Snapshot& snapshot = game().data();
+    TickHook::instance().setBlockCameraUpdate(false);
+    if (!settings.freecamEnabled) { g_freePositionValid = false; return; }
+    if (!env || !snapshot.inWorld) return;
 
-    if (!settings.freecamEnabled) {
-        hook.setBlockCameraUpdate(false);
-        g_freePositionValid = false;
-        return;
+    const Game::Ids& gids = game().ids();
+    jobject mcObj = game().mcObject();
+    jobject world = game().currentWorld(env);
+    if (!mcObj || !world) { if (world) env->DeleteLocalRef(world); return; }
+
+    if (!g_camResolved) {
+        JavaVm& j = java();
+        g_fCameraEntity = gids.mcClass ? j.field(gids.mcClass, kFieldCameraEntity) : nullptr;
+        g_fCurrentScreen = gids.mcClass ? j.field(gids.mcClass, kFieldCurrentScreen) : nullptr;
+        g_fNoClip = j.field(gids.entityClass, kEntityNoClip);
+        g_mSetPos = j.method(gids.entityClass, kEntitySetPosition);
+        g_mSetYaw = gids.setYaw;
+        g_mSetPitch = gids.setPitch;
+        g_mSetInvisible = j.method(gids.entityClass, kEntitySetInvisible);
+        g_mSetPressed = j.method(gids.keyBindingClass, kKeyBindingSetPressed);
+        if (gids.gameOptionsClass) {
+            g_fKeys[0] = j.field(gids.gameOptionsClass, kForwardKey);
+            g_fKeys[1] = j.field(gids.gameOptionsClass, kBackKey);
+            g_fKeys[2] = j.field(gids.gameOptionsClass, kLeftKey);
+            g_fKeys[3] = j.field(gids.gameOptionsClass, kRightKey);
+            g_fKeys[4] = j.field(gids.gameOptionsClass, kJumpKey);
+            g_fKeys[5] = j.field(gids.gameOptionsClass, kSneakKey);
+        }
+        g_camResolved = true;
+        env->ExceptionClear();
     }
 
-    // Camera breakpoint is an optimisation, not a requirement. If JVMTI refused
-    // ForceEarlyReturnVoid the pose is re-asserted every frame: one frame of drift
-    // while flying, instead of the module doing nothing at all.
+    // Dimension change or reconnect: the carrier belongs to a dead world.
+    if (g_camEntity && g_camWorld && !env->IsSameObject(g_camWorld, world)) freecamTeardown(env);
 
-    const CameraState& camera = snapshot.camera;
     if (!g_freePositionValid) {
-        g_freePosition = Vec3{camera.x, camera.y, camera.z};
-        g_freeYaw = camera.yaw;
-        g_freePitch = camera.pitch;
+        const CameraState& c = snapshot.camera;
+        g_freePosition = Vec3{c.x, c.y, c.z};
+        g_freeYaw = c.yaw;
+        g_freePitch = c.pitch;
         g_freePositionValid = true;
     }
 
-    hook.setBlockCameraUpdate(hook.cameraControlAvailable());
-
-    const float delta = ImGui::GetIO().DeltaTime > 0.0f ? ImGui::GetIO().DeltaTime : 1.0f / 60.0f;
-    const double speed = 9.5 * static_cast<double>(settings.freecamSpeed) * delta;
-
-    const Vec3 forward = viewDirection(g_freeYaw, g_freePitch);
-    const Vec3 flat = viewDirection(g_freeYaw, 0.0f).normalized();
-    const Vec3 right = cross(forward, Vec3{0.0, 1.0, 0.0}).normalized();
-
-    if (GetAsyncKeyState('W') & 0x8000) g_freePosition = g_freePosition + forward * speed;
-    if (GetAsyncKeyState('S') & 0x8000) g_freePosition = g_freePosition - forward * speed;
-    if (GetAsyncKeyState('D') & 0x8000) g_freePosition = g_freePosition + right * speed;
-    if (GetAsyncKeyState('A') & 0x8000) g_freePosition = g_freePosition - right * speed;
-    if (GetAsyncKeyState(VK_SPACE) & 0x8000) g_freePosition = g_freePosition + Vec3{0.0, 1.0, 0.0} * speed;
-    if (GetAsyncKeyState(VK_SHIFT) & 0x8000 || GetAsyncKeyState(VK_CONTROL) & 0x8000) {
-        g_freePosition = g_freePosition - Vec3{0.0, 1.0, 0.0} * speed;
-    }
-    (void)flat;
-
-    const unsigned long long tick = snapshot.tick;
-    if ((GetAsyncKeyState(VK_RIGHT) & 0x8000) || (GetAsyncKeyState(VK_LEFT) & 0x8000)) {
-        g_freeYaw += (GetAsyncKeyState(VK_RIGHT) & 0x8000) ? 1.4f : -1.4f;
-    }
-    if ((GetAsyncKeyState(VK_UP) & 0x8000) || (GetAsyncKeyState(VK_DOWN) & 0x8000)) {
-        g_freePitch += (GetAsyncKeyState(VK_UP) & 0x8000) ? -1.1f : 1.1f;
-    }
-    g_freePitch = std::clamp(g_freePitch, -89.9f, 89.9f);
-    if (!g_bodyLocked) {
-        g_bodyYaw = snapshot.self.yaw;
-        g_bodyPitch = snapshot.self.pitch;
-        g_bodyLocked = true;
-    } else if (!settings.menuVisible) {
-        float dyaw = snapshot.self.yaw - g_bodyYaw;
-        while (dyaw > 180.0f) dyaw -= 360.0f;
-        while (dyaw < -180.0f) dyaw += 360.0f;
-        g_freeYaw += dyaw;
-        g_freePitch = std::clamp(g_freePitch + (snapshot.self.pitch - g_bodyPitch), -89.9f, 89.9f);
-    }
-    (void)tick;
-
-    if (!env) {
-        return;
-    }
-    // Detached camera entity: vanilla Camera.update() follows it, so nothing
-    // fights the game's own camera maths and no breakpoint is needed.
-    static jobject camEntity = nullptr;
-    static jmethodID setPos = nullptr, setYaw = nullptr, setPitch = nullptr;
-    static jfieldID fCameraEntity = nullptr;
-    static jfieldID fOptions = nullptr, fwdKey = nullptr, backKey = nullptr, leftKey = nullptr, rightKey = nullptr, jumpKey = nullptr, sneakKey = nullptr;
-    static jmethodID setPressed = nullptr;
-    if (!camEntity) {
-        JavaVm& j = java();
-        const Game::Ids& gids = game().ids();
-        jclass standClass = j.findClass(kArmorStandEntity);
-        fCameraEntity = gids.mcClass ? j.field(gids.mcClass, kFieldCameraEntity) : nullptr;
-        setPos = j.method(gids.entityClass, kEntitySetPosition);
-        setYaw = gids.setYaw; setPitch = gids.setPitch;
-        fOptions = gids.fOptions;
-        fwdKey = j.field(gids.gameOptionsClass, kForwardKey);
-        backKey = j.field(gids.gameOptionsClass, kBackKey);
-        leftKey = j.field(gids.gameOptionsClass, kLeftKey);
-        rightKey = j.field(gids.gameOptionsClass, kRightKey);
-        jumpKey = j.field(gids.gameOptionsClass, kJumpKey);
-        sneakKey = j.field(gids.gameOptionsClass, kSneakKey);
-        setPressed = j.method(gids.keyBindingClass, kKeyBindingSetPressed);
-        jmethodID ctor = standClass ? env->GetMethodID(standClass, "<init", "(Lnet/minecraft/class_1937;DDD)V") : nullptr;
+    if (!g_camEntity) {
+        jclass standClass = java().findClass(kArmorStandEntity);
+        jmethodID ctor = standClass ? env->GetMethodID(standClass, "<init>", "(Lnet/minecraft/class_1937;DDD)V") : nullptr;
         env->ExceptionClear();
-        jobject world = game().currentWorld(env);
-        if (standClass && ctor && world) {
-            jobject local = env->NewObject(standClass, ctor, world, g_freePosition.x, g_freePosition.y, g_freePosition.z);
-            if (env->ExceptionCheck()) { env->ExceptionClear(); local = nullptr; }
-            if (local) {
-                g_camEntity = env->NewGlobalRef(local);
-                env->DeleteLocalRef(local);
-                static jmethodID setInvisible = nullptr;
-                static jmethodID setNoGravity = nullptr;
-                if (!setInvisible) {
-                    setInvisible = java().method(game().ids().entityClass, kEntitySetInvisible);
-                    setNoGravity = java().method(game().ids().entityClass, kEntitySetNoGravity);
-                }
-                if (setInvisible) env->CallVoidMethod(g_camEntity, setInvisible, JNI_TRUE);
-                if (setNoGravity) env->CallVoidMethod(g_camEntity, setNoGravity, JNI_TRUE);
-                env->ExceptionClear();
+        jobject local = (standClass && ctor)
+            ? env->NewObject(standClass, ctor, world, g_freePosition.x, g_freePosition.y, g_freePosition.z)
+            : nullptr;
+        if (env->ExceptionCheck()) { env->ExceptionClear(); local = nullptr; }
+        if (standClass) env->DeleteLocalRef(standClass);
+        if (!local) { env->DeleteLocalRef(world); return; }
+        g_camEntity = env->NewGlobalRef(local);
+        env->DeleteLocalRef(local);
+        g_camWorld = env->NewGlobalRef(world);
+        if (g_mSetInvisible) env->CallVoidMethod(g_camEntity, g_mSetInvisible, JNI_TRUE);
+        if (g_fNoClip) env->SetBooleanField(g_camEntity, g_fNoClip, JNI_TRUE);
+        env->ExceptionClear();
+    }
+    env->DeleteLocalRef(world);
+
+    jobject screen = g_fCurrentScreen ? env->GetObjectField(mcObj, g_fCurrentScreen) : nullptr;
+    const bool typing = screen != nullptr || settings.menuVisible;
+    if (screen) env->DeleteLocalRef(screen);
+
+    if (typing) {
+        g_bodyLocked = false;
+    } else {
+        const float dt = ImGui::GetIO().DeltaTime > 0.0f ? ImGui::GetIO().DeltaTime : 1.0f / 60.0f;
+        const double step = 9.5 * static_cast<double>(settings.freecamSpeed) * dt;
+        const Vec3 fwd = viewDirection(g_freeYaw, g_freePitch);
+        const Vec3 right = cross(fwd, Vec3{0.0, 1.0, 0.0}).normalized();
+        if (GetAsyncKeyState('W') & 0x8000) g_freePosition = g_freePosition + fwd * step;
+        if (GetAsyncKeyState('S') & 0x8000) g_freePosition = g_freePosition - fwd * step;
+        if (GetAsyncKeyState('D') & 0x8000) g_freePosition = g_freePosition + right * step;
+        if (GetAsyncKeyState('A') & 0x8000) g_freePosition = g_freePosition - right * step;
+        if (GetAsyncKeyState(VK_SPACE) & 0x8000) g_freePosition.y += step;
+        if ((GetAsyncKeyState(VK_SHIFT) | GetAsyncKeyState(VK_CONTROL)) & 0x8000) g_freePosition.y -= step;
+        if (GetAsyncKeyState(VK_RIGHT) & 0x8000) g_freeYaw += 1.4f;
+        if (GetAsyncKeyState(VK_LEFT) & 0x8000) g_freeYaw -= 1.4f;
+        if (GetAsyncKeyState(VK_UP) & 0x8000) g_freePitch -= 1.1f;
+        if (GetAsyncKeyState(VK_DOWN) & 0x8000) g_freePitch += 1.1f;
+        g_freePitch = std::clamp(g_freePitch, -89.9f, 89.9f);
+        if (!g_bodyLocked) {
+            g_bodyYaw = snapshot.self.yaw;
+            g_bodyPitch = snapshot.self.pitch;
+            g_bodyLocked = true;
+        } else {
+            float dyaw = snapshot.self.yaw - g_bodyYaw;
+            while (dyaw > 180.0f) dyaw -= 360.0f;
+            while (dyaw < -180.0f) dyaw += 360.0f;
+            g_freeYaw += dyaw;
+            g_freePitch = std::clamp(g_freePitch + (snapshot.self.pitch - g_bodyPitch), -89.9f, 89.9f);
+            g_bodyYaw = snapshot.self.yaw;
+            g_bodyPitch = snapshot.self.pitch;
+        }
+        if (settings.freecamClamp) {
+            const double dx = g_freePosition.x - snapshot.self.x;
+            const double dy = g_freePosition.y - (snapshot.self.y + 1.5);
+            const double dz = g_freePosition.z - snapshot.self.z;
+            const double dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (dist > 64.0) {
+                const double k = 64.0 / dist;
+                g_freePosition = Vec3{snapshot.self.x + dx * k, snapshot.self.y + 1.5 + dy * k, snapshot.self.z + dz * k};
             }
         }
-        if (world) env->DeleteLocalRef(world);
     }
-    if (!camEntity || !fCameraEntity || !setPos) return;
-    env->CallVoidMethod(camEntity, setPos, g_freePosition.x, g_freePosition.y, g_freePosition.z);
-    env->CallVoidMethod(camEntity, setYaw, g_freeYaw);
-    env->CallVoidMethod(camEntity, setPitch, g_freePitch);
+
+    env->CallVoidMethod(g_camEntity, g_mSetPos, g_freePosition.x, g_freePosition.y, g_freePosition.z);
+    env->CallVoidMethod(g_camEntity, g_mSetYaw, g_freeYaw);
+    env->CallVoidMethod(g_camEntity, g_mSetPitch, g_freePitch);
     env->ExceptionClear();
-    jobject mcObj = game().mcObject();
-    if (mcObj) env->SetObjectField(mcObj, fCameraEntity, camEntity);
-    // Freeze the player: KeyboardInput only writes pressed on key events, so
-    // clearing it holds until the key is released and no walk packets go out.
-    if (fOptions && setPressed) {
-        jobject opts = env->GetObjectField(mcObj, fOptions);
+    if (g_fCameraEntity) env->SetObjectField(mcObj, g_fCameraEntity, g_camEntity);
+
+    // Freeze the body so WASD does not walk the player under the camera.
+    if (gids.fOptions && g_mSetPressed) {
+        jobject opts = env->GetObjectField(mcObj, gids.fOptions);
         if (opts) {
-            for (jfieldID f : {fwdKey, backKey, leftKey, rightKey, jumpKey, sneakKey}) {
+            for (jfieldID f : g_fKeys) {
                 if (!f) continue;
                 jobject kb = env->GetObjectField(opts, f);
-                if (kb) { env->CallVoidMethod(kb, setPressed, JNI_FALSE); env->DeleteLocalRef(kb); }
+                if (kb) { env->CallVoidMethod(kb, g_mSetPressed, JNI_FALSE); env->DeleteLocalRef(kb); }
             }
             env->DeleteLocalRef(opts);
         }
+        env->ExceptionClear();
     }
-    env->ExceptionClear();
 
-    // Keep the ESP projection in sync with the detached camera this frame.
     snapshot.camera.x = g_freePosition.x;
     snapshot.camera.y = g_freePosition.y;
     snapshot.camera.z = g_freePosition.z;
@@ -757,15 +777,12 @@ public:
     Freecam()
         : Module("Freecam", "Detached camera for recording", Category::Render, &client::settings().freecamEnabled) {}
     void onFrame(JNIEnv* env) override { updateFreecam(env); }
-    void onDisable(JNIEnv* env) override {
-        releaseFreecam(env);
-        TickHook::instance().setBlockCameraUpdate(false);
-        g_freePositionValid = false;
-    }
+    void onDisable(JNIEnv* env) override { releaseFreecam(env); }
     bool hasSettings() const override { return true; }
     void drawSettings() override {
         sliderF("##speed", &client::settings().freecamSpeed, 0.2f, 5.0f, "speed %.2fx");
-        note("mouse to look, WASD to fly, wheel changes speed");
+        ImGui::Checkbox("Stay near body", &client::settings().freecamClamp);
+        note("mouse to look, WASD to fly, SPACE/SHIFT for height");
     }
 };
 

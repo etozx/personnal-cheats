@@ -20,6 +20,7 @@ struct Settings {
     // Viewport Uncoupling Utility
     bool freecamEnabled = false;
     float freecamSpeed = 1.0f;
+    bool freecamClamp = true;
     bool freecamScrollSpeed = true;
     bool smoothCam = true;
     float smoothCamAmount = 0.45f;
