@@ -195,6 +195,7 @@ void drawPlayerBoxes(ImDrawList* drawList, ImVec2 display) {
 void drawItemMarkers(ImDrawList* drawList, ImVec2 display) {
     client::Settings& settings = client::settings();
     const Snapshot& snapshot = game().snapshot();
+    int drawn = 0;
     if (!snapshot.inWorld) {
         return;
     }
@@ -206,9 +207,11 @@ void drawItemMarkers(ImDrawList* drawList, ImVec2 display) {
         const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
 
         // Filtered matches are drawn by the finder; this is the plain "all items" ESP.
-        if (!settings.espEnabled || !settings.espItems || distance > settings.espMaxDistance) {
+        if (drawn >= 10) break;
+        if (!settings.espEnabled || !settings.espItems || distance > settings.espMaxDistance || distance > 48.0) {
             continue;
         }
+        ++drawn;
 
         ImVec2 screen{};
         float depth = 0.0f;
@@ -1159,7 +1162,7 @@ std::vector<std::string> foundItems() {
     std::vector<std::string> lines;
     for (const FinderEntry& entry : finderEntries()) {
         char line[192];
-        snprintf(line, sizeof(line), "%dx %s  ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  %s  ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  %.0fm", entry.count, entry.name.c_str(),
+        snprintf(line, sizeof(line), "%dx %s  ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  %s  ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  %.0fm", entry.count, entry.name.c_str(),
                  findSourceLabel(entry.source), entry.distance);
         lines.emplace_back(line);
         if (lines.size() >= 8) {

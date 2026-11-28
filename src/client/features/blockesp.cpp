@@ -1,4 +1,4 @@
-﻿#include "client/features/blockesp.h"
+#include "client/features/blockesp.h"
 
 #include "client/core/config.h"
 #include "client/core/game.h"
@@ -173,7 +173,7 @@ void BlockEsp::rebuildTargets(JNIEnv* env) {
     snprintf(line, sizeof(line), "%d block type%s", static_cast<int>(targets_.size()),
              targets_.size() == 1 ? "" : "s");
     status_ = line;
-    if (!unknown.empty()) status_ += "  Â·  unknown: " + unknown;
+    if (!unknown.empty()) status_ += "  Ã‚Â·  unknown: " + unknown;
 }
 
 void BlockEsp::restartSweep() {
@@ -684,7 +684,13 @@ void BlockEsp::onRender3D(ImDrawList* drawList, ImVec2 display) {
     std::sort(order.begin(), order.end(), [](const Drawn& a, const Drawn& b) { return a.distance < b.distance; });
 
     int labels = 0;
+    const float focus = s.blockEspFocus;
+    std::vector<ImVec2> usedLabels;
+    int boxes = 0;
+    int tracers = 0;
     for (const Drawn& drawn : order) {
+        if (focus > 0.0f && drawn.distance > focus) break;
+        if (boxes >= s.blockEspMaxBoxes) break;
         const Node& n = *drawn.node;
         const Target& target = targets_[n.target];
         const ImU32 color = target.color;
@@ -692,14 +698,16 @@ void BlockEsp::onRender3D(ImDrawList* drawList, ImVec2 display) {
         drawFilledBox(drawList, Vec3{n.x + inset, n.y + inset, n.z + inset},
                       Vec3{n.x + 1 - inset, n.y + 1 - inset, n.z + 1 - inset}, theme::alpha(color, 0.95f),
                       theme::alpha(color, s.blockEspFill));
+        ++boxes;
 
-        if (s.blockEspTracers) {
+        if (s.blockEspTracers && tracers < s.blockEspMaxTracers) {
             ImVec2 end{};
             if (tracerEnd(Vec3{n.x + 0.5, n.y + 0.5, n.z + 0.5}, end)) {
                 drawList->AddLine(ImVec2(display.x * 0.5f, display.y * 0.5f), end, theme::alpha(color, 0.55f), 1.2f);
+                ++tracers;
             }
         }
-        if (s.blockEspLabels && labels < 28) {
+        if (s.blockEspLabels && labels < s.blockEspMaxLabels) {
             ImVec2 anchor{};
             float depth = 0.0f;
             if (worldToScreen(Vec3{n.x + 0.5, n.y + 1.4, n.z + 0.5}, anchor, depth)) {
@@ -710,15 +718,22 @@ void BlockEsp::onRender3D(ImDrawList* drawList, ImVec2 display) {
                     const int ddx = other.x - n.x, ddy = other.y - n.y, ddz = other.z - n.z;
                     if (ddx * ddx + ddy * ddy + ddz * ddz <= 36) ++cluster;
                 }
-                snprintf(text, sizeof(text), "%s  [%s]  x%d  %.0fm", target.label.c_str(), categoryOf(target.id), cluster, drawn.distance);
+                snprintf(text, sizeof(text), "%s  %.0fm", target.label.c_str(), drawn.distance);
                 ImFont* font = fonts().medium ? fonts().medium : ImGui::GetFont();
                 const ImVec2 size = font->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, text);
                 const ImVec2 min(anchor.x - size.x * 0.5f - 8.0f, anchor.y - 9.0f);
                 const ImVec2 max(anchor.x + size.x * 0.5f + 8.0f, anchor.y + 9.0f);
+                bool clash = false;
+                for (const ImVec2& other : usedLabels) {
+                    if (std::fabs(other.x - anchor.x) < 46.0f && std::fabs(other.y - anchor.y) < 20.0f) { clash = true; break; }
+                }
+                if (!clash) {
+                    usedLabels.push_back(anchor);
                 drawList->AddRectFilled(min, max, theme::alpha(theme::kPanel, 0.90f), 8.0f);
                 drawList->AddRect(min, max, theme::alpha(color, 0.55f), 8.0f);
                 drawList->AddText(font, 12.0f, ImVec2(min.x + 8.0f, min.y + (18.0f - size.y) * 0.5f), theme::kText, text);
                 ++labels;
+                }
             }
         }
     }
@@ -747,6 +762,8 @@ void BlockEsp::onRender3D(ImDrawList* drawList, ImVec2 display) {
 
     int storeLabels = 0;
     for (const StoreDrawn& drawn : stores) {
+        if (focus > 0.0f && drawn.distance > focus) break;
+        if (boxes >= s.blockEspMaxBoxes) break;
         const StorageNode& n = *drawn.node;
         const int kind = static_cast<int>(n.kind);
         const ImU32 color = storageColor(kind);
@@ -763,21 +780,22 @@ void BlockEsp::onRender3D(ImDrawList* drawList, ImVec2 display) {
             hi = Vec3{n.x + 0.9375, n.y + 0.875, n.z + 0.9375};
         }
         drawFilledBox(drawList, lo, hi, theme::alpha(color, 0.95f), theme::alpha(color, s.blockEspFill));
+        ++boxes;
 
         const Vec3 middle{(lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5, (lo.z + hi.z) * 0.5};
-        if (s.blockEspTracers) {
+        if (s.blockEspTracers && tracers < s.blockEspMaxTracers) {
             ImVec2 end{};
             if (tracerEnd(middle, end)) {
                 drawList->AddLine(ImVec2(display.x * 0.5f, display.y * 0.5f), end, theme::alpha(color, 0.55f), 1.2f);
+                ++tracers;
             }
         }
-        if (s.blockEspLabels && storeLabels < 12) {
+        if (s.blockEspLabels && storeLabels < s.blockEspMaxLabels) {
             ImVec2 anchor{};
             float depth = 0.0f;
             if (worldToScreen(Vec3{middle.x, hi.y + 0.45, middle.z}, anchor, depth)) {
                 char text[160];
-                snprintf(text, sizeof(text), "%s  %d %d %d  %.0fm", storageName(kind), static_cast<int>(std::floor(n.x)),
-                         static_cast<int>(std::floor(n.y)), static_cast<int>(std::floor(n.z)), drawn.distance);
+                snprintf(text, sizeof(text), "%s  %.0fm", storageName(kind), drawn.distance);
                 ImFont* font = fonts().medium ? fonts().medium : ImGui::GetFont();
                 const ImVec2 size = font->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, text);
                 const ImVec2 min(anchor.x - size.x * 0.5f - 8.0f, anchor.y - 9.0f);
@@ -798,9 +816,14 @@ void BlockEsp::drawSettings() {
     ImGui::SliderFloat("##berange", &s.blockEspRange, 8.0f, 64.0f, "range %.0f blocks");
     ImGui::SliderFloat("##befill", &s.blockEspFill, 0.0f, 0.5f, "fill %.2f");
     ImGui::PopItemWidth();
+    ImGui::SliderFloat("##befocus", &s.blockEspFocus, 8.0f, 64.0f, "draw within %.0f blocks");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Anything past this is scanned but not drawn - keeps the screen readable");
+    ImGui::SliderInt("##bemax", &s.blockEspMaxBoxes, 16, 400, "max boxes %d");
+    ImGui::SliderInt("##betrace", &s.blockEspMaxTracers, 0, 40, "max tracers %d");
+    ImGui::SliderInt("##belabel", &s.blockEspMaxLabels, 0, 30, "max labels %d");
     ImGui::Checkbox("Tracers", &s.blockEspTracers);
     ImGui::Checkbox("Labels + coords", &s.blockEspLabels);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Name, X Y Z and distance on the 12 closest blocks");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Name and distance, nearest blocks only, no overlap");
 
     ImGui::Separator();
     ImGui::Checkbox("Auto search storage", &s.blockEspStorage);

@@ -1,4 +1,4 @@
-﻿#include <windows.h>
+#include <windows.h>
 #include <dwmapi.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -16,6 +16,8 @@
 #include <vector>
 #include <cstdlib>
 #include <cstring>
+#include <algorithm>
+#include <cstdio>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -37,10 +39,12 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg
 namespace {
 
 using vp::theme::alpha;
-using vp::theme::kAccent;
-using vp::theme::kAccentAlt;
-using vp::theme::kAccentMint;
-using vp::theme::kAccentPink;
+// Injector palette: blood to rose on flat near-black. Local so the in-game menu
+// keeps its own theme.
+constexpr ImU32 kAccent = IM_COL32(186, 26, 54, 255);
+constexpr ImU32 kAccentAlt = IM_COL32(255, 92, 138, 255);
+constexpr ImU32 kAccentMint = IM_COL32(110, 226, 180, 255);
+constexpr ImU32 kAccentPink = IM_COL32(255, 132, 190, 255);
 using vp::theme::kDanger;
 using vp::theme::kPanelLine;
 using vp::theme::kText;
@@ -243,7 +247,7 @@ void logActivity(const std::string& text) {
     std::strftime(stamp, sizeof(stamp), "%H:%M:%S", &local);
     std::lock_guard lock(g_messageMutex);
     g_activity.push_front(std::string(stamp) + "  " + text);
-    while (g_activity.size() > 5) g_activity.pop_back();
+    while (g_activity.size() > 40) g_activity.pop_back();
 }
 
 std::vector<std::string> activity() {
@@ -307,7 +311,7 @@ void startInjection() {
 
         {
             std::lock_guard lock(g_messageMutex);
-            g_processLine = target.exeName + "  Â·  pid " + std::to_string(target.pid);
+            g_processLine = target.exeName + "  Ã‚Â·  pid " + std::to_string(target.pid);
         }
 
         g_phase = static_cast<int>(Phase::Injecting);
@@ -417,10 +421,10 @@ void iconGlyph(ImDrawList* dl, int kind, ImVec2 c, float s, ImU32 col, float th)
 }
 
 // -------------------------------------------------------------------- pieces
-constexpr ImU32 kSurface = IM_COL32(24, 24, 28, 255);
-constexpr ImU32 kSurfaceHover = IM_COL32(30, 30, 35, 255);
-constexpr ImU32 kBorder = IM_COL32(255, 255, 255, 20);
-constexpr ImU32 kBorderStrong = IM_COL32(255, 255, 255, 34);
+constexpr ImU32 kSurface = IM_COL32(17, 17, 21, 255);
+constexpr ImU32 kSurfaceHover = IM_COL32(24, 24, 29, 255);
+constexpr ImU32 kBorder = IM_COL32(255, 255, 255, 14);
+constexpr ImU32 kBorderStrong = IM_COL32(255, 92, 138, 64);
 
 void flatCard(ImDrawList* dl, ImVec2 min, ImVec2 max, float rounding, bool hovered) {
     dl->AddRectFilled(ImVec2(min.x - 1.0f, min.y + 2.0f), ImVec2(max.x + 1.0f, max.y + 3.0f),
@@ -589,7 +593,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
     RECT rect{0, 0, kWindowWidth, kWindowHeight};
     AdjustWindowRectEx(&rect, WS_POPUP, FALSE, WS_EX_APPWINDOW);
-    HWND window = CreateWindowExW(WS_EX_APPWINDOW, windowClass.lpszClassName, L"Vesper", WS_POPUP | WS_VISIBLE,
+    HWND window = CreateWindowExW(WS_EX_APPWINDOW, windowClass.lpszClassName, L"Esper", WS_POPUP | WS_VISIBLE,
                                   80, 80, rect.right - rect.left, rect.bottom - rect.top, nullptr, nullptr,
                                   instance, nullptr);
     if (!window) {
@@ -674,9 +678,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             doneAt = -1.0;
         }
 
-        if (vp::gl::available() && g_settings.animatedBackground) {
-            aurora.render(time, width, height, 0.42f, 0.30f, 0.88f, 1.0f);
-        }
 
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplWin32_NewFrame();
@@ -695,18 +696,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         const ImVec2 size = viewport->Size;
 
         // ---------------------------------------------------------- background
-        if (aurora.valid() && g_settings.animatedBackground) {
-            dl->AddImage(static_cast<ImTextureID>(aurora.texture()), origin,
-                         ImVec2(origin.x + size.x, origin.y + size.y), ImVec2(0, 1), ImVec2(1, 0),
-                         IM_COL32(255, 255, 255, 255));
-        }
-        if (aurora.valid() && g_settings.animatedBackground) {
-            dl->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y), alpha(vp::theme::kVoid, 0.72f));
-        } else {
-            // Calm solid background with a faint top-down gradient.
-            dl->AddRectFilledMultiColor(origin, ImVec2(origin.x + size.x, origin.y + size.y), IM_COL32(19, 19, 23, 255),
-                                        IM_COL32(19, 19, 23, 255), IM_COL32(12, 12, 15, 255), IM_COL32(12, 12, 15, 255));
-        }
+        // Flat editorial background: near-black with one faint crimson wash.
+        dl->AddRectFilledMultiColor(origin, ImVec2(origin.x + size.x, origin.y + size.y), IM_COL32(13, 13, 16, 255),
+                                    IM_COL32(13, 13, 16, 255), IM_COL32(7, 7, 9, 255), IM_COL32(7, 7, 9, 255));
+        dl->AddRectFilledMultiColor(origin, ImVec2(origin.x + size.x, origin.y + 220.0f), alpha(kAccent, 0.09f),
+                                    alpha(kAccent, 0.09f), alpha(kAccent, 0.0f), alpha(kAccent, 0.0f));
 
         // ---------------------------------------------------------- title bar
         // Soft top scrim first, so the wordmark and controls sit above it.
@@ -714,18 +708,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                                     alpha(vp::theme::kVoid, 0.62f), alpha(vp::theme::kVoid, 0.62f),
                                     alpha(vp::theme::kVoid, 0.0f), alpha(vp::theme::kVoid, 0.0f));
 
-        // Logo mark in the rail header.
+        // Wordmark: bare ESPER in blood to rose, soft crimson wash behind it.
         {
-            const ImVec2 min(origin.x + 20.0f, origin.y + 8.0f);
-            const ImVec2 max(origin.x + 52.0f, origin.y + 40.0f);
-            vp::theme::gradientRect(dl, min, max, alpha(kAccent, 0.95f), alpha(kAccentAlt, 0.85f), 10.0f);
-            dl->AddRectFilled(ImVec2(min.x + 2.0f, min.y + 2.0f), ImVec2(max.x - 2.0f, min.y + 10.0f),
-                              alpha(kText, 0.14f), 8.0f);
-            boldText(ImVec2(min.x + 10.0f, min.y + 6.0f), 16.0f, vp::theme::kVoid, "V");
+            dl->AddRectFilled(ImVec2(origin.x + 12.0f, origin.y + 2.0f), ImVec2(origin.x + 132.0f, origin.y + 42.0f),
+                              alpha(kAccent, 0.10f), 12.0f);
+            vp::theme::drawGradientText(dl, vp::fonts().bold, 21.0f, ImVec2(origin.x + 20.0f, origin.y + 8.0f),
+                                        "ESPER", kAccent, kAccentAlt);
+            smallText(ImVec2(origin.x + 21.0f, origin.y + 30.0f), alpha(kAccentAlt, 0.75f), "loader v2 - 1.21.11");
         }
-
-        boldText(ImVec2(origin.x + 62.0f, origin.y + 11.0f), 14.0f, kText, "VESPER");
-        smallText(ImVec2(origin.x + 62.0f, origin.y + 27.0f), alpha(kTextFaint, 0.95f), "loader v2 Â· 1.21.11");
 
         const bool closeClicked =
             windowControl("##close", ImVec2(origin.x + size.x - 42.0f, origin.y + 9.0f), true, time);
@@ -745,7 +735,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         // ---------------------------------------------------------- nav rail
         // Sidebar surface + labelled navigation.
         dl->AddRectFilled(ImVec2(origin.x, origin.y + kTitleBar), ImVec2(origin.x + kRailWidth, origin.y + size.y),
-                          IM_COL32(16, 16, 19, 235));
+                          IM_COL32(10, 10, 12, 235));
         smallText(ImVec2(origin.x + 24.0f, origin.y + 66.0f), alpha(kTextFaint, 0.9f), "MENU");
         const float railTop = origin.y + 88.0f;
         railItem("##tab0", 0, &activeTab, origin.x, railTop, 0, "Home", time);
@@ -753,7 +743,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
         // Sidebar footer: version + a quick link to the logs.
         smallText(ImVec2(origin.x + 24.0f, origin.y + size.y - kFooter - 46.0f), alpha(kTextFaint, 0.9f),
-                  "Vesper 1.0  Â·  1.21.11");
+                  "Vesper 1.0  Ã‚Â·  1.21.11");
         ImGui::SetCursorScreenPos(ImVec2(origin.x + 20.0f, origin.y + size.y - kFooter - 26.0f));
         ImGui::PushFont(vp::fonts().smallFont);
         ImGui::PushStyleColor(ImGuiCol_Button, vp::theme::vec4(kAccent, 0.0f));
@@ -799,11 +789,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
             ImGui::PushFont(vp::fonts().display);
             vp::theme::drawGradientText(dl, vp::fonts().display, 54.0f, ImVec2(heroMin.x + 24.0f, heroMin.y + 38.0f),
-                                        "VESPER", kText, alpha(kAccent, 0.90f));
+                                        "ESPER", kAccent, alpha(kAccentAlt, 0.95f));
             ImGui::PopFont();
 
             smallText(ImVec2(heroMin.x + 27.0f, heroMin.y + 106.0f), alpha(kTextDim, 0.95f),
-                      "Minecraft 1.21.11 (Fabric) client  Â·  pick a game below and inject");
+                      "Minecraft 1.21.11 (Fabric) client  Ã‚Â·  pick a game below and inject");
 
             // Status ring: fills as the injection advances.
             {
@@ -903,8 +893,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                 std::string title = session.title.empty() ? std::string("Minecraft") : session.title;
                 if (title.size() > 38) title = title.substr(0, 36) + "...";
                 boldText(ImVec2(min.x + 62.0f, min.y + 13.0f), 14.0f, kText, title.c_str());
-                const std::string sub = (session.exeName.empty() ? std::string("java") : session.exeName) + "  Â·  pid " +
-                                        std::to_string(session.pid) + (selected ? "  Â·  double-click to inject" : "");
+                const std::string sub = (session.exeName.empty() ? std::string("java") : session.exeName) + "  Ã‚Â·  pid " +
+                                        std::to_string(session.pid) + (selected ? "  Ã‚Â·  double-click to inject" : "");
                 smallText(ImVec2(min.x + 62.0f, min.y + 34.0f), alpha(kTextFaint, 0.95f), sub.c_str());
 
                 const char* chip = injected ? "injected" : (selected ? "selected" : "detected");
@@ -1005,12 +995,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             const std::wstring dll = activeDll();
             const bool dllFound = fileExists(dll);
             smallText(ImVec2(dllMin.x + 22.0f, dllMin.y + 16.0f), alpha(kTextFaint, 1.0f),
-                      g_settings.customDll.empty() ? "CLIENT DLL  Â·  default" : "CLIENT DLL  Â·  custom");
+                      g_settings.customDll.empty() ? "CLIENT DLL  Ã‚Â·  default" : "CLIENT DLL  Ã‚Â·  custom");
             ImGui::PushFont(vp::fonts().smallFont);
             ImGui::PushStyleColor(ImGuiCol_Text, vp::theme::vec4(dllFound ? kTextDim : kDanger, 0.95f));
             ImGui::SetCursorScreenPos(ImVec2(dllMin.x + 22.0f, dllMin.y + 34.0f));
             ImGui::PushTextWrapPos(dllMax.x - 22.0f);
-            ImGui::TextUnformatted((narrowPath(dll) + (dllFound ? "  Â·  " + fileStamp(dll) : "  Â·  missing")).c_str());
+            ImGui::TextUnformatted((narrowPath(dll) + (dllFound ? "  Ã‚Â·  " + fileStamp(dll) : "  Ã‚Â·  missing")).c_str());
             ImGui::PopTextWrapPos();
             ImGui::PopStyleColor();
             ImGui::PopFont();
@@ -1049,9 +1039,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                                  alpha(vp::theme::kPanel, 0.94f), 0.8f);
 
             smallText(ImVec2(panelMin.x + 22.0f, panelMin.y + 22.0f), alpha(kTextFaint, 1.0f), "CLIENT");
-            boldText(ImVec2(panelMin.x + 22.0f, panelMin.y + 38.0f), 22.0f, kText, "Vesper");
+            boldText(ImVec2(panelMin.x + 22.0f, panelMin.y + 38.0f), 22.0f, kAccentAlt, "Esper");
             smallText(ImVec2(panelMin.x + 22.0f, panelMin.y + 68.0f), alpha(kTextFaint, 0.95f),
-                      "1.21.11 Â· fabric Â· injected dll");
+                      "1.21.11 Ã‚Â· fabric Ã‚Â· injected dll");
 
             // Status row.
             const float statusY = panelMin.y + 104.0f;
@@ -1122,7 +1112,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             smallText(ImVec2(barMin.x, barMin.y + 100.0f), alpha(kTextFaint, 0.85f), "ACTIVITY");
             {
                 const std::vector<std::string> lines = activity();
-                for (size_t i = 0; i < lines.size() && i < 4; ++i) {
+                for (size_t i = 0; i < lines.size() && i < 6; ++i) {
                     smallText(ImVec2(barMin.x, barMin.y + 118.0f + i * 17.0f),
                               alpha(i == 0 ? kTextDim : kTextFaint, i == 0 ? 0.95f : 0.75f), lines[i].c_str());
                 }
@@ -1178,7 +1168,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         dl->AddLine(ImVec2(origin.x, origin.y + size.y - kFooter),
                     ImVec2(origin.x + size.x, origin.y + size.y - kFooter), kPanelLine, 1.0f);
         smallText(ImVec2(origin.x + kRailWidth + 26.0f, origin.y + size.y - 27.0f), alpha(kTextFaint, 0.55f),
-                  "esc to close  Â·  enter to inject  Â·  drag the top bar to move");
+                  "esc to close  Ã‚Â·  enter to inject  Ã‚Â·  drag the top bar to move");
         smallText(ImVec2(origin.x + size.x - 120.0f, origin.y + size.y - 27.0f), alpha(kTextFaint, 0.55f),
                   "single player + servers");
 

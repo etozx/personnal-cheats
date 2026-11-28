@@ -125,6 +125,10 @@ void loadConfig() {
         else if (is("schematic.enabled")) s.schematicEnabled = readBool(value);
         else if (is("blockesp.enabled")) s.blockEspEnabled = readBool(value);
         else if (is("blockesp.range")) s.blockEspRange = static_cast<float>(atof(value));
+        else if (is("blockesp.focus")) s.blockEspFocus = static_cast<float>(atof(value));
+        else if (is("blockesp.maxBoxes")) s.blockEspMaxBoxes = atoi(value);
+        else if (is("blockesp.maxTracers")) s.blockEspMaxTracers = atoi(value);
+        else if (is("blockesp.maxLabels")) s.blockEspMaxLabels = atoi(value);
         else if (is("blockesp.fill")) s.blockEspFill = static_cast<float>(atof(value));
         else if (is("blockesp.tracers")) s.blockEspTracers = readBool(value);
         else if (is("blockesp.labels")) s.blockEspLabels = readBool(value);
@@ -276,6 +280,10 @@ void saveConfig() {
     
     fprintf(file, "blockesp.enabled=%d\n", s.blockEspEnabled);
     fprintf(file, "blockesp.range=%.1f\n", s.blockEspRange);
+    fprintf(file, "blockesp.focus=%.1f\n", s.blockEspFocus);
+    fprintf(file, "blockesp.maxBoxes=%d\n", s.blockEspMaxBoxes);
+    fprintf(file, "blockesp.maxTracers=%d\n", s.blockEspMaxTracers);
+    fprintf(file, "blockesp.maxLabels=%d\n", s.blockEspMaxLabels);
     fprintf(file, "blockesp.fill=%.2f\n", s.blockEspFill);
     fprintf(file, "blockesp.tracers=%d\n", s.blockEspTracers);
     fprintf(file, "blockesp.labels=%d\n", s.blockEspLabels);

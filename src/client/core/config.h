@@ -82,6 +82,10 @@ struct Settings {
     // Structural Raycast Grid (Block ESP)
     bool blockEspEnabled = true;   // stays on; "Auto search storage" is the opt-in
     float blockEspRange = 32.0f;
+    float blockEspFocus = 24.0f;   // boxes beyond this are not drawn
+    int blockEspMaxBoxes = 96;
+    int blockEspMaxTracers = 8;
+    int blockEspMaxLabels = 5;
     float blockEspFill = 0.18f;
     bool blockEspTracers = false;
     bool blockEspLabels = true;
