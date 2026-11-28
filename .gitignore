@@ -7,3 +7,5 @@ third_party/
 codebase.txt
 dump_*.txt
 *.user
+
+build2/
