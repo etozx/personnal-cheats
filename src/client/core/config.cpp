@@ -98,6 +98,7 @@ void loadConfig() {
         else if (is("afk.forward")) s.afkForward = readBool(value);
         else if (is("ui.accent")) s.accentIndex = atoi(value);
         else if (is("ui.classicMenu")) s.classicMenu = readBool(value);
+        else if (is("overlay.draw")) s.overlayDraw = readBool(value);
         else if (is("ui.scale")) s.menuScale = static_cast<float>(atof(value));
         else if (is("ui.profiler")) s.profilerVisible = readBool(value);
         else if (is("lock.allow")) {
@@ -255,6 +256,7 @@ void saveConfig() {
     
     fprintf(file, "ui.accent=%d\n", s.accentIndex);
     fprintf(file, "ui.classicMenu=%d\n", s.classicMenu);
+    fprintf(file, "overlay.draw=%d\n", s.overlayDraw);
     fprintf(file, "ui.scale=%.2f\n", s.menuScale);
     fprintf(file, "ui.profiler=%d\n", s.profilerVisible);
     

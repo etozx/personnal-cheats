@@ -150,7 +150,13 @@ BOOL WINAPI Overlay::hookedSwapBuffers(HDC deviceContext) {
     // Draw into the finished back buffer, then present. Drawing after the
     // present put our GL work at the start of Minecraft's next frame, in the
     // middle of its own state, which the Intel driver did not survive.
-    overlay.renderFrame();
+    //
+    // settings().overlayDraw gates the ImGui draw. Modules still tick either
+    // way: the gate only skips the draw, the hook is still installed and
+    // renderFrame still polls game state. On Intel iGPUs that crash in
+    // wglSwapBuffers mid-overlay, the user can set overlay.draw=0 in
+    // config.ini to keep the client loaded without the overlay firing.
+    if (settings().overlayDraw) overlay.renderFrame();
     return overlay.originalSwap_ ? overlay.originalSwap_(deviceContext) : TRUE;
 }
 
@@ -363,6 +369,12 @@ void Overlay::renderFrame() {
     ImGui::Render();
     glViewport(0, 0, width, height);
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+    // Flush pending commands before the StateGuard destructor restores the
+    // game's bindings. Intel's ig9icd64 was crashing inside wglSwapBuffers when
+    // the driver tried to present with our commands still queued against our
+    // state - finishing first makes the restore see a quiescent pipeline.
+    glFinish();
 }
 
 } // namespace vp::client

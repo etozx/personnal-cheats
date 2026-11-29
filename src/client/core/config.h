@@ -178,8 +178,14 @@ struct Settings {
     bool menuVisible = false;
     bool profilerVisible = false;
     bool classicMenu = false;
-    float menuScale = 1.0f;  
+    float menuScale = 1.0f;
     int accentIndex = 0;
+
+    // Master switch for the ImGui overlay draw path. Off keeps the DLL loaded
+    // and modules ticking but skips every per-frame GL call from the overlay,
+    // so drivers that crash mid-swap on this machine stop crashing. Used as a
+    // workaround for Intel iGPU + ig9icd64 taking the game down silently.
+    bool overlayDraw = true;
 };
 
 Settings& settings();
