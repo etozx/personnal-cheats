@@ -123,12 +123,15 @@ bool resolve(JNIEnv* env) {
     g.velocity = j.method(ids.entityClass, kEntityGetVelocity);
     bool dirs = true;
     for (jobject d : g.dir) dirs = dirs && d;
-    g.resolved = g.onGroundField && g.fallDistance && g.velocity &&
-                 g.itemUseCooldown && g.breakingBlock && g.breakingPos && g.interactBlock && g.getBlockState &&
-                 g.isReplaceable && g.miningSpeed && g.setSelectedSlot && g.getSelectedSlot && g.ofFloored &&
-                 g.vec3dCtor && g.blockHitCtor && g.blockItem && g.mainHand && dirs && ids.listGet &&
-                 ids.fInventoryMain && ids.getInventory && ids.getMainHand && ids.itemGetItem;
-    vp::logf("[world] modules %s", g.resolved ? "resolved" : "incomplete, retrying");
+    // Minimum NoFall needs. The other world modules (FastPlace, AutoTool,
+    // Scaffold, MaceSmash) guard their own deps at call time, so a missing
+    // id in one shouldn't disable all of them.
+    g.resolved = g.onGroundField && g.fallDistance && g.velocity;
+    const bool full = g.resolved && g.itemUseCooldown && g.breakingBlock && g.breakingPos && g.interactBlock &&
+                      g.getBlockState && g.isReplaceable && g.miningSpeed && g.setSelectedSlot && g.getSelectedSlot &&
+                      g.ofFloored && g.vec3dCtor && g.blockHitCtor && g.blockItem && g.mainHand && dirs &&
+                      ids.listGet && ids.fInventoryMain && ids.getInventory && ids.getMainHand && ids.itemGetItem;
+    vp::logf("[world] modules %s", full ? "resolved" : (g.resolved ? "partial, NoFall only" : "incomplete, retrying"));
     return g.resolved;
 }
 

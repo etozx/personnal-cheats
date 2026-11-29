@@ -88,26 +88,6 @@ target_include_directories(vesper-client PRIVATE ${JNI_DIR} ${CMAKE_SOURCE_DIR}/
 target_link_libraries(vesper-client PRIVATE vesper_profiler vesper_shared minhook psapi)
 set_target_properties(vesper-client PROPERTIES PREFIX "" OUTPUT_NAME "vesper-client")
 
-# ---------------------------------------------------------------------- strata
-# Standalone launcher: builds a modified version profile, launches the game
-# itself and injects the client into the JVM it started.
-add_executable(strata WIN32
-    ${CMAKE_SOURCE_DIR}/src/strata/main.cpp
-    ${CMAKE_SOURCE_DIR}/src/strata/app.cpp
-    ${CMAKE_SOURCE_DIR}/src/strata/mc.cpp
-    ${CMAKE_SOURCE_DIR}/src/strata/auth.cpp
-    ${CMAKE_SOURCE_DIR}/src/injector/inject.cpp)
-target_include_directories(strata PRIVATE
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/third_party)
-target_link_libraries(strata PRIVATE vesper_shared psapi advapi32 shell32 winhttp)
-target_link_options(strata PRIVATE -municode)
-
-add_custom_command(TARGET strata POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/bin/assets
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        ${CMAKE_SOURCE_DIR}/assets ${CMAKE_BINARY_DIR}/bin/assets)
-
 # ------------------------------------------------------------- menu preview
 # Dev-only: renders the real in-game menu over a still backdrop so the theme
 # can be looked at without a game session.
@@ -146,7 +126,7 @@ target_include_directories(vesper_common INTERFACE
 target_compile_definitions(vesper_common INTERFACE NOMINMAX WIN32_LEAN_AND_MEAN)
 
 foreach(t vesper_shared vesper_profiler vesper-client profiler-selftest
-          vesper-injector strata menu-preview)
+          vesper-injector menu-preview)
     if(NOT TARGET ${t})
         message(WARNING "expected target missing: ${t}")
     else()

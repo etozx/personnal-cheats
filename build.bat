@@ -20,7 +20,6 @@ if errorlevel 1 goto :fail
 
 echo.
 echo Built:
-echo   %ROOT%build\bin\strata.exe
 echo   %ROOT%build\bin\vesper-injector.exe
 echo   %ROOT%build\bin\vesper-client.dll
 exit /b 0

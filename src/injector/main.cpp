@@ -673,7 +673,7 @@ Explanation explain(const AuditEntry& entry) {
                 "Java gets a fixed heap at launch (-Xmx). When the world, mods, chunk caches and the client's scanners "
                 "need more than that, allocation fails and the game stops. 'Insufficient memory' in a JVM dump means "
                 "Windows itself could not hand the process more RAM or page file.",
-                "Raise Memory in Strata's Settings (4096 MB is a sensible floor for Fabric 1.21), lower render distance, "
+                "Raise -Xmx in your launcher's JVM args (4096 MB is a sensible floor for Fabric 1.21), lower render distance, "
                 "and close heavy apps. Finders with a large max distance keep more chunk data alive."};
     }
     if (has("stackoverflow") || has("stack_overflow")) {
@@ -744,8 +744,8 @@ Explanation explain(const AuditEntry& entry) {
                 "run exactly there. Some JVM builds or launch flags don't grant that capability. The client then queues "
                 "actions to the render thread instead - nothing crashes, but actions can land a frame later than the "
                 "exact tick start.",
-                "Nothing to fix for normal play. If timing matters, launch through Strata with its bundled Java 21 "
-                "runtime, which grants the capability."};
+                "Nothing to fix for normal play. If timing matters, launch with a vanilla Java 21 JRE, which grants "
+                "the capability more reliably than older or newer builds."};
     }
     if (has("missing:") || has("-> missing")) {
         return {"Some game classes or methods weren't found by name.",
