@@ -294,6 +294,50 @@ std::wstring minecraftFolder() {
     return folder;
 }
 
+std::wstring downloadsFolder() {
+    wchar_t* path = nullptr;
+    std::wstring out;
+    // {374DE290-123F-4565-9164-39C4925E467B} = FOLDERID_Downloads
+    GUID id = {0x374DE290, 0x123F, 0x4565, {0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B}};
+    if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &path))) {
+        out = path;
+        CoTaskMemFree(path);
+    }
+    return out;
+}
+
+// All mods folders worth checking: vanilla .minecraft/mods plus every per-
+// profile mods folder under the (removed) strata layout, in case the user
+// kept it. Returns absolute wide paths.
+std::vector<std::wstring> modsFolders() {
+    std::vector<std::wstring> dirs;
+    const std::wstring mc = minecraftFolder();
+    if (mc.empty()) return dirs;
+    dirs.push_back(mc + L"\\mods");
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(mc + L"\\strata", ec), end; !ec && it != end; it.increment(ec)) {
+        if (it->is_directory(ec)) dirs.push_back(it->path().wstring() + L"\\mods");
+    }
+    return dirs;
+}
+
+// List every .jar in a folder (optional prefix filter). Returned newest-first.
+std::vector<std::wstring> listJars(const std::wstring& dir, const wchar_t* prefix = nullptr) {
+    std::vector<std::pair<long long, std::wstring>> found;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        if (!it->is_regular_file(ec)) continue;
+        const std::wstring name = it->path().filename().wstring();
+        if (prefix && name.rfind(prefix, 0) != 0) continue;
+        if (name.size() < 4 || name.compare(name.size() - 4, 4, L".jar") != 0) continue;
+        found.emplace_back(fileTime(it->path().wstring()), it->path().wstring());
+    }
+    std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<std::wstring> out;
+    for (auto& [t, path] : found) out.push_back(std::move(path));
+    return out;
+}
+
 // ---------------------------------------------------------------- features
 // Read-only view of the client's config.ini: the client owns that file, the
 // loader never writes it.
@@ -444,6 +488,15 @@ struct AuditEntry {
     std::vector<std::string> trace;
     std::wstring file;
     int count = 1;
+
+    // Context extracted from the crash report, when present.
+    std::string jre;           // "JRE version: ..." line (first few words)
+    std::string host;          // CPU, cores, RAM, OS build
+    std::string gpu;           // first video driver DLL mentioned, with a "likely driver" guess
+    std::string elapsed;       // how long the game had been running when it died
+    std::string memory;        // -Xmx, java heap
+    std::string thread;        // the thread name that crashed
+    std::vector<std::string> mods;  // Fabric mods listed in a crash report
 };
 
 struct Explanation {
@@ -480,6 +533,20 @@ std::string trimmed(std::string text) {
     return text.substr(start);
 }
 
+// Best-effort "which driver is this DLL from" guess by substring match.
+std::string driverVendor(const std::string& line) {
+    const std::string lower = lowerText(line);
+    if (lower.find("ig9icd") != std::string::npos || lower.find("ig75icd") != std::string::npos ||
+        lower.find("ig7icd") != std::string::npos || lower.find("igxelpicd") != std::string::npos ||
+        lower.find("igdrcl") != std::string::npos) return "Intel iGPU driver";
+    if (lower.find("nvoglv") != std::string::npos || lower.find("nvwgf2") != std::string::npos ||
+        lower.find("nvapi") != std::string::npos) return "NVIDIA driver";
+    if (lower.find("atio6axx") != std::string::npos || lower.find("amdxc") != std::string::npos ||
+        lower.find("amdvlk") != std::string::npos || lower.find("atidxx") != std::string::npos) return "AMD driver";
+    if (lower.find("opengl32") != std::string::npos) return "Windows OpenGL dispatcher";
+    return {};
+}
+
 // hs_err_pid*.log: written by the JVM itself when native code crashes the game.
 void scanJvmCrash(const std::wstring& path) {
     std::ifstream file{std::filesystem::path(path)};
@@ -506,6 +573,29 @@ void scanJvmCrash(const std::wstring& path) {
             frameNext = true;
         } else if (clean.rfind("JRE version:", 0) == 0) {
             entry.trace.push_back(clean);
+            if (entry.jre.empty()) {
+                // Just the build string, no decorations.
+                const size_t open = clean.find('(');
+                entry.jre = clean.substr(13, open == std::string::npos ? std::string::npos : open - 13);
+                while (!entry.jre.empty() && entry.jre.back() == ' ') entry.jre.pop_back();
+            }
+        } else if (clean.rfind("Host:", 0) == 0 && entry.host.empty()) {
+            entry.host = trimmed(clean.substr(5));
+        } else if (clean.rfind("Current thread", 0) == 0 && entry.thread.empty()) {
+            const size_t open = clean.find('"');
+            const size_t close = open == std::string::npos ? std::string::npos : clean.find('"', open + 1);
+            if (open != std::string::npos && close != std::string::npos) {
+                entry.thread = clean.substr(open + 1, close - open - 1);
+            }
+        } else if (clean.rfind("elapsed time:", 0) != std::string::npos && entry.elapsed.empty()) {
+            const size_t pos = clean.find("elapsed time:");
+            entry.elapsed = trimmed(clean.substr(pos + 13));
+        } else if (clean.rfind("Command Line:", 0) == 0 && entry.memory.empty()) {
+            const size_t xmx = clean.find("-Xmx");
+            if (xmx != std::string::npos) {
+                const size_t end = clean.find(' ', xmx);
+                entry.memory = clean.substr(xmx + 4, (end == std::string::npos ? clean.size() : end) - xmx - 4);
+            }
         } else if (clean.rfind("Native frames:", 0) == 0 || clean.rfind("Java frames:", 0) == 0) {
             inFrames = true;
         } else if (inFrames) {
@@ -518,6 +608,8 @@ void scanJvmCrash(const std::wstring& path) {
     const size_t plus = entry.frame.find_first_of("+]", open == std::string::npos ? 0 : open);
     if (open != std::string::npos && plus != std::string::npos) module = entry.frame.substr(open + 1, plus - open - 1);
     entry.title = "Game crashed in " + module;
+    const std::string vendor = driverVendor(module);
+    if (!vendor.empty()) entry.gpu = module + " (" + vendor + ")";
     if (entry.detail.empty()) entry.detail = "the JVM wrote a fatal error report";
     g_audit.push_back(entry);
 }
@@ -533,7 +625,8 @@ void scanCrashReport(const std::wstring& path) {
     entry.stamp = shortDate(entry.when);
     std::string line;
     bool wantException = false;
-    for (int n = 0; n < 200 && std::getline(file, line); ++n) {
+    bool inModList = false;
+    for (int n = 0; n < 600 && std::getline(file, line); ++n) {
         const std::string clean = trimmed(line);
         if (clean.rfind("Description:", 0) == 0) {
             entry.title = "Minecraft crashed: " + trimmed(clean.substr(12));
@@ -541,6 +634,19 @@ void scanCrashReport(const std::wstring& path) {
         } else if (wantException && !clean.empty()) {
             entry.detail = clean;
             wantException = false;
+        } else if (clean.rfind("Java Version:", 0) == 0 && entry.jre.empty()) {
+            entry.jre = trimmed(clean.substr(13));
+        } else if (clean.rfind("Memory:", 0) == 0 && entry.memory.empty()) {
+            entry.memory = trimmed(clean.substr(7));
+        } else if (clean.rfind("Operating System:", 0) == 0 && entry.host.empty()) {
+            entry.host = trimmed(clean.substr(17));
+        } else if (clean.rfind("Graphics card", 0) == 0 && entry.gpu.empty()) {
+            entry.gpu = trimmed(clean);
+        } else if (clean.rfind("Fabric Mods:", 0) == 0 || clean.rfind("Mod List:", 0) == 0) {
+            inModList = true;
+        } else if (inModList && !clean.empty() && entry.mods.size() < 40) {
+            if (clean.rfind("--", 0) == 0 || clean.rfind("Stacktrace", 0) == 0) inModList = false;
+            else entry.mods.push_back(clean);
         } else if (clean.rfind("at ", 0) == 0 && entry.trace.size() < 10) {
             entry.trace.push_back(clean);
             if (entry.frame.empty()) entry.frame = clean;
@@ -782,9 +888,23 @@ std::string auditReport(const AuditEntry& entry) {
                        "\nDetail: " + entry.detail + "\n";
     if (!entry.frame.empty()) text += "Where: " + entry.frame + "\n";
     text += std::string("\nWhy: ") + why.why + "\n\nWhat to do: " + why.fix + "\n";
+    if (!entry.jre.empty() || !entry.host.empty() || !entry.gpu.empty() || !entry.memory.empty() ||
+        !entry.elapsed.empty() || !entry.thread.empty()) {
+        text += "\nContext:\n";
+        if (!entry.jre.empty()) text += "  Java: " + entry.jre + "\n";
+        if (!entry.host.empty()) text += "  Host: " + entry.host + "\n";
+        if (!entry.gpu.empty()) text += "  Graphics: " + entry.gpu + "\n";
+        if (!entry.memory.empty()) text += "  Memory: " + entry.memory + "\n";
+        if (!entry.elapsed.empty()) text += "  Uptime: " + entry.elapsed + "\n";
+        if (!entry.thread.empty()) text += "  Thread: " + entry.thread + "\n";
+    }
     if (!entry.trace.empty()) {
         text += "\nTrace:\n";
         for (const auto& line : entry.trace) text += "  " + line + "\n";
+    }
+    if (!entry.mods.empty()) {
+        text += "\nMods (" + std::to_string(entry.mods.size()) + "):\n";
+        for (const auto& mod : entry.mods) text += "  " + mod + "\n";
     }
     text += "\nFile: " + narrowPath(entry.file) + "\n";
     return text;
@@ -1709,45 +1829,119 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
             // Quick actions: real shortcuts, all clickable.
             boldText(ImVec2(contentX + 2.0f, topY + 394.0f), 15.0f, alpha(kText, 0.92f), "Quick actions");
+            // Scan mods and Downloads every two seconds for the Mods tile.
+            static double modScan = -10.0;
+            static int installedCount = 0;
+            static std::wstring installedIn;
+            static std::vector<std::wstring> stagedJars;  // jars in Downloads waiting to copy over
+            if (time - modScan > 2.0) {
+                modScan = time;
+                installedCount = 0; installedIn.clear(); stagedJars.clear();
+                for (const auto& dir : modsFolders()) {
+                    const auto jars = listJars(dir);
+                    if (!jars.empty()) { installedCount = static_cast<int>(jars.size()); installedIn = dir; break; }
+                }
+                if (installedIn.empty() && !modsFolders().empty()) installedIn = modsFolders().front();
+                const std::wstring dl = downloadsFolder();
+                if (!dl.empty()) {
+                    for (const auto& j : listJars(dl)) {
+                        const std::wstring name = std::filesystem::path(j).filename().wstring();
+                        const std::wstring lower = [&] {
+                            std::wstring r; r.reserve(name.size());
+                            for (wchar_t c : name) r.push_back(static_cast<wchar_t>(std::towlower(c)));
+                            return r;
+                        }();
+                        if (lower.find(L"fabric") != std::wstring::npos || lower.find(L"mc1.21") != std::wstring::npos ||
+                            lower.find(L"1.21.11") != std::wstring::npos) stagedJars.push_back(j);
+                        if (stagedJars.size() >= 6) break;
+                    }
+                }
+            }
             struct Action {
                 const char* title;
-                const char* hint;
+                std::string hint;
                 int icon;
+                ImU32 tint;
+                int kind;  // 0 logs, 1 config, 2 mc folder, 3 freecam
             };
-            const Action actions[3] = {{"Logs", "open the log folder", 1},
-                                       {"Client config", "edit config.ini", 2},
-                                       {"Minecraft folder", "open .minecraft", 0}};
+            // Mods tile: shows installed count, or "N in Downloads - click to install"
+            // when nothing is installed but there are candidate jars waiting.
+            char modHint[64];
+            if (installedCount > 0) {
+                snprintf(modHint, sizeof(modHint), "%d installed%s", installedCount,
+                         stagedJars.empty() ? "" : " - click for Downloads");
+            } else if (!stagedJars.empty()) {
+                snprintf(modHint, sizeof(modHint), "%zu in Downloads - click to install",
+                         stagedJars.size());
+            } else {
+                snprintf(modHint, sizeof(modHint), "drop a .jar in Downloads");
+            }
+            const ImU32 modTint = installedCount > 0 ? kAccentMint
+                                   : (!stagedJars.empty() ? vp::theme::kAccentAmber : kTextFaint);
+            const Action actions[4] = {
+                {"Logs", "open the log folder", 1, kAccentAlt, 0},
+                {"Client config", "edit config.ini", 2, kAccentPink, 1},
+                {"Minecraft folder", "open .minecraft", 0, kAccentMint, 2},
+                {"Mods", std::string(modHint), 3, modTint, 3}};
             const float tipGap = 10.0f;
-            const float tipW = (contentW - tipGap * 2.0f) / 3.0f;
-            for (int i = 0; i < 3; ++i) {
+            const float tipW = (contentW - tipGap * 3.0f) / 4.0f;
+            for (int i = 0; i < 4; ++i) {
                 const ImVec2 min(contentX + i * (tipW + tipGap), topY + 420.0f);
                 const ImVec2 max(min.x + tipW, min.y + 62.0f);
                 ImGui::PushID(i);
                 if (cardButton("##action", min, max, 14.0f)) {
-                    if (i == 0) {
-                        openLogsFolder();
-                    } else if (i == 1) {
+                    switch (actions[i].kind) {
+                    case 0: openLogsFolder(); break;
+                    case 1: {
                         const std::wstring config = vesperFolder() + L"\\config.ini";
                         if (!fileExists(config)) std::ofstream(std::filesystem::path(config)).flush();
                         openPath(config);
-                    } else {
-                        wchar_t* roaming = nullptr;
-                        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming))) {
-                            openPath(std::wstring(roaming) + L"\\.minecraft");
-                            CoTaskMemFree(roaming);
+                        break;
+                    }
+                    case 2: {
+                        const std::wstring mc = minecraftFolder();
+                        if (!mc.empty()) openPath(mc);
+                        break;
+                    }
+                    case 3:
+                        // Click behaviour: if there are staged jars waiting, install
+                        // them all. Otherwise open the mods folder (or Downloads if
+                        // no mods folder exists yet) so the user can drop files in.
+                        if (!stagedJars.empty() && !installedIn.empty()) {
+                            std::error_code ec;
+                            std::filesystem::create_directories(installedIn, ec);
+                            int installed = 0;
+                            for (const auto& src : stagedJars) {
+                                const std::wstring dest = installedIn + L"\\" + std::filesystem::path(src).filename().wstring();
+                                std::filesystem::copy_file(src, dest,
+                                                           std::filesystem::copy_options::overwrite_existing, ec);
+                                if (!ec) ++installed;
+                            }
+                            char msg[96];
+                            snprintf(msg, sizeof(msg), "installed %d mod(s) to %s", installed,
+                                     narrowPath(installedIn).c_str());
+                            logActivity(msg);
+                            stagedJars.clear();
+                            installedCount += installed;
+                        } else if (!installedIn.empty()) {
+                            openPath(installedIn);
+                        } else {
+                            const std::wstring dl = downloadsFolder();
+                            if (!dl.empty()) openPath(dl);
                         }
+                        break;
                     }
                     logActivity(std::string("opened ") + actions[i].title);
                 }
                 const bool hovered = ImGui::IsItemHovered();
                 ImGui::PopID();
-                const ImU32 tint = i == 0 ? kAccentAlt : (i == 1 ? kAccentPink : kAccentMint);
+                const ImU32 tint = actions[i].tint;
                 const ImVec2 iconC(min.x + 31.0f, min.y + 31.0f);
                 dl->AddRectFilled(ImVec2(iconC.x - 15.0f, iconC.y - 15.0f), ImVec2(iconC.x + 15.0f, iconC.y + 15.0f),
                                   alpha(tint, hovered ? 0.22f : 0.12f), 9.0f);
                 iconGlyph(dl, actions[i].icon, iconC, 6.5f, tint, 1.5f);
                 boldText(ImVec2(min.x + 56.0f, min.y + 13.0f), 14.0f, alpha(kText, 0.95f), actions[i].title);
-                smallText(ImVec2(min.x + 56.0f, min.y + 33.0f), alpha(kTextFaint, 0.95f), actions[i].hint);
+                smallText(ImVec2(min.x + 56.0f, min.y + 33.0f), alpha(kTextFaint, 0.95f), actions[i].hint.c_str());
                 chevron(dl, ImVec2(max.x - 18.0f + (hovered ? 2.0f : 0.0f), min.y + 31.0f), 4.0f,
                         alpha(kTextDim, hovered ? 0.95f : 0.4f));
             }
@@ -2046,6 +2240,50 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                         if (!entry.frame.empty()) section("WHERE", entry.frame, alpha(kTextDim, 0.95f), nullptr);
                         section("WHY IT HAPPENS", why.why, alpha(kText, 0.85f), nullptr);
                         section("WHAT TO DO", why.fix, alpha(kAccentMint, 0.95f), nullptr);
+                        // Environment: dense key-value rows, two columns on each line.
+                        struct KV { const char* k; const std::string* v; };
+                        const KV env[] = {
+                            {"Java",     &entry.jre},
+                            {"Host",     &entry.host},
+                            {"Graphics", &entry.gpu},
+                            {"Memory",   &entry.memory},
+                            {"Uptime",   &entry.elapsed},
+                            {"Thread",   &entry.thread},
+                        };
+                        bool anyCtx = false;
+                        for (const auto& kv : env) anyCtx = anyCtx || !kv.v->empty();
+                        if (anyCtx) {
+                            smallText(ImVec2(x, y), alpha(kTextFaint, 0.95f), "CONTEXT");
+                            y += 18.0f;
+                            for (const auto& kv : env) {
+                                if (kv.v->empty()) continue;
+                                card.dl->AddText(vp::fonts().smallFont, 12.0f, ImVec2(x, y), alpha(kTextDim, 0.9f), kv.k);
+                                y = wrappedText(ImVec2(x + 70.0f, y - 1.0f), right, alpha(kText, 0.9f), *kv.v) + 2.0f;
+                            }
+                            y += 12.0f;
+                        }
+                        if (!entry.mods.empty()) {
+                            char label[64];
+                            snprintf(label, sizeof(label), "MODS (%d)", static_cast<int>(entry.mods.size()));
+                            smallText(ImVec2(x, y), alpha(kTextFaint, 0.95f), label);
+                            y += 18.0f;
+                            // Two-column grid to keep this compact; the full list is in copy report.
+                            const float col = (right - x) * 0.5f;
+                            size_t shown = std::min<size_t>(entry.mods.size(), 20);
+                            for (size_t i = 0; i < shown; ++i) {
+                                const ImVec2 pos(x + (i % 2 == 0 ? 0.0f : col), y + static_cast<float>(i / 2) * 16.0f);
+                                card.dl->AddText(vp::fonts().smallFont, 12.0f, pos, alpha(kTextDim, 0.85f),
+                                                 entry.mods[i].c_str());
+                            }
+                            y += ((shown + 1) / 2) * 16.0f + 10.0f;
+                            if (entry.mods.size() > shown) {
+                                char more[48];
+                                snprintf(more, sizeof(more), "+%d more in copy report",
+                                         static_cast<int>(entry.mods.size() - shown));
+                                smallText(ImVec2(x, y), alpha(kTextFaint, 0.85f), more);
+                                y += 16.0f;
+                            }
+                        }
                         if (!entry.trace.empty()) {
                             std::string trace;
                             for (const auto& line : entry.trace) trace += line + "\n";
