@@ -415,6 +415,33 @@ void readClientConfig() {
     }
 }
 
+// Rewrite one key=value in config.ini. If the key isn't present the line is
+// appended. Caller passes the full key (e.g. "esp.enabled"). The running DLL
+// polls mtime once a second and will pick the change up on its own.
+bool writeConfigValue(const std::string& key, const std::string& value) {
+    const std::wstring path = vesperFolder() + L"\\config.ini";
+    std::ifstream in{std::filesystem::path(path)};
+    std::vector<std::string> lines;
+    std::string line;
+    bool replaced = false;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t eq = line.find('=');
+        if (eq != std::string::npos && line.substr(0, eq) == key) {
+            lines.push_back(key + "=" + value);
+            replaced = true;
+        } else {
+            lines.push_back(line);
+        }
+    }
+    in.close();
+    if (!replaced) lines.push_back(key + "=" + value);
+    std::ofstream out{std::filesystem::path(path), std::ios::binary | std::ios::trunc};
+    if (!out) return false;
+    for (const auto& l : lines) out << l << "\n";
+    return true;
+}
+
 std::string keyName(int vk) {
     if (vk <= 0) return "";
     UINT scan = MapVirtualKeyA(static_cast<UINT>(vk), MAPVK_VK_TO_VSC);
@@ -2061,8 +2088,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             char summary[64];
             snprintf(summary, sizeof(summary), "%d of %d modules on", enabledCount, kModuleCount);
             smallText(ImVec2(contentX + 2.0f, topY + 44.0f), alpha(kTextDim, 0.95f),
-                      g_configFound ? (std::string(summary) + kDot + "read from config.ini, toggle in game with PAGE DOWN").c_str()
-                                    : "config.ini not found yet - inject once and open the menu to create it");
+                      g_configFound ? (std::string(summary) + kDot + "click a card's ON/OFF chip to toggle - the running DLL picks it up live").c_str()
+                                    : "config.ini not found yet - inject once to create it");
 
             static int featureFilter = 0;
             const char* filters[] = {"All", "On", "Combat", "Movement", "Render", "Player", "World"};
@@ -2094,10 +2121,24 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                         cdl->AddRect(min, max, alpha(kAccentMint, 0.30f), 12.0f);
                     }
                     boldText(ImVec2(min.x + 16.0f, min.y + 13.0f), 15.0f, kText, info.name);
-                    const char* stateLabel = !state.known ? "unset" : (state.enabled ? "ON" : "OFF");
+                    const char* stateLabel = !state.known ? "SET" : (state.enabled ? "ON" : "OFF");
                     const float stateW = vp::fonts().smallFont->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, stateLabel).x + 28.0f;
-                    tag(cdl, ImVec2(max.x - stateW - 12.0f, min.y + 12.0f), stateLabel,
-                        state.enabled ? kAccentMint : kTextFaint);
+                    const ImVec2 togglePos(max.x - stateW - 12.0f, min.y + 12.0f);
+                    ImGui::PushID(i);
+                    ImGui::SetCursorScreenPos(togglePos);
+                    if (ImGui::InvisibleButton("##toggle", ImVec2(stateW, 22.0f))) {
+                        const std::string key = std::string(info.key) + ".enabled";
+                        const bool next = !state.enabled;
+                        if (writeConfigValue(key, next ? "1" : "0")) {
+                            g_moduleState[i].enabled = next;
+                            g_moduleState[i].known = true;
+                            g_configRead = -100.0;  // force rescan next frame
+                            logActivity(std::string(info.name) + (next ? " on" : " off"));
+                        }
+                    }
+                    if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                    ImGui::PopID();
+                    tag(cdl, togglePos, stateLabel, state.enabled ? kAccentMint : kTextFaint);
 
                     cdl->PushClipRect(min, max, true);
                     wrappedText(ImVec2(min.x + 16.0f, min.y + 37.0f), max.x - 16.0f, alpha(kTextDim, 0.9f), info.description);
