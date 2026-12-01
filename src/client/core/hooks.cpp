@@ -179,36 +179,18 @@ BOOL WINAPI Overlay::hookedSwapBuffers(HDC deviceContext) {
     Overlay& overlay = Overlay::instance();
     overlay.pollConfigReload();
 
-    // First-frame GPU vendor check: ig9icd64 (Intel UHD on mobile Kaby Lake
-    // and earlier) fault-crashes inside wglSwapBuffers the moment this
-    // overlay issues its first draw against Minecraft 1.21.11's blaze3d
-    // pipeline. Detect that family here and force overlay.draw off so the
-    // client stays loaded (modules keep ticking) without the driver dying.
-    // The check only runs once, the first time a real GL context is current.
-    static bool vendorChecked = false;
-    if (!vendorChecked) {
-        vendorChecked = true;
+    // Log GPU once so the audit log has something to match against if a
+    // crash shows up, but do not touch overlay.draw: the user drives that
+    // from config.ini / the injector. glFinish() after the ImGui draw and
+    // the StateGuard around it handle the Intel ig9icd64 case for us now.
+    static bool vendorLogged = false;
+    if (!vendorLogged) {
+        vendorLogged = true;
         const GLubyte* rendererRaw = glGetString(GL_RENDERER);
         const GLubyte* vendorRaw = glGetString(GL_VENDOR);
         const std::string renderer = rendererRaw ? reinterpret_cast<const char*>(rendererRaw) : "";
         const std::string vendor = vendorRaw ? reinterpret_cast<const char*>(vendorRaw) : "";
         vp::logf("[overlay] gpu: %s / %s", vendor.c_str(), renderer.c_str());
-        // Known-fragile families: Intel integrated through UHD 630, which all
-        // ship ig9icd64/ig7icd64/igxelpicd. Arc and Xe (Intel discrete / Tiger
-        // Lake+) use a different driver (igc64) and work fine.
-        const std::string lowerRenderer = [&] {
-            std::string s = renderer;
-            for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            return s;
-        }();
-        const bool intelFragile =
-            lowerRenderer.find("intel") != std::string::npos &&
-            (lowerRenderer.find("hd graphics") != std::string::npos || lowerRenderer.find("uhd graphics") != std::string::npos);
-        if (intelFragile && settings().overlayDraw) {
-            settings().overlayDraw = false;
-            vp::logf("[overlay] Intel integrated GPU detected - overlay disabled to prevent driver crashes."
-                     " Modules still tick. Set overlay.draw=1 in config.ini to force it on.");
-        }
     }
 
     if (settings().overlayDraw) overlay.renderFrame();
