@@ -147,15 +147,38 @@ void Overlay::detachWindow() {
 BOOL WINAPI Overlay::hookedSwapBuffers(HDC deviceContext) {
     Overlay& overlay = Overlay::instance();
 
-    // Draw into the finished back buffer, then present. Drawing after the
-    // present put our GL work at the start of Minecraft's next frame, in the
-    // middle of its own state, which the Intel driver did not survive.
-    //
-    // settings().overlayDraw gates the ImGui draw. Modules still tick either
-    // way: the gate only skips the draw, the hook is still installed and
-    // renderFrame still polls game state. On Intel iGPUs that crash in
-    // wglSwapBuffers mid-overlay, the user can set overlay.draw=0 in
-    // config.ini to keep the client loaded without the overlay firing.
+    // First-frame GPU vendor check: ig9icd64 (Intel UHD on mobile Kaby Lake
+    // and earlier) fault-crashes inside wglSwapBuffers the moment this
+    // overlay issues its first draw against Minecraft 1.21.11's blaze3d
+    // pipeline. Detect that family here and force overlay.draw off so the
+    // client stays loaded (modules keep ticking) without the driver dying.
+    // The check only runs once, the first time a real GL context is current.
+    static bool vendorChecked = false;
+    if (!vendorChecked) {
+        vendorChecked = true;
+        const GLubyte* rendererRaw = glGetString(GL_RENDERER);
+        const GLubyte* vendorRaw = glGetString(GL_VENDOR);
+        const std::string renderer = rendererRaw ? reinterpret_cast<const char*>(rendererRaw) : "";
+        const std::string vendor = vendorRaw ? reinterpret_cast<const char*>(vendorRaw) : "";
+        vp::logf("[overlay] gpu: %s / %s", vendor.c_str(), renderer.c_str());
+        // Known-fragile families: Intel integrated through UHD 630, which all
+        // ship ig9icd64/ig7icd64/igxelpicd. Arc and Xe (Intel discrete / Tiger
+        // Lake+) use a different driver (igc64) and work fine.
+        const std::string lowerRenderer = [&] {
+            std::string s = renderer;
+            for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            return s;
+        }();
+        const bool intelFragile =
+            lowerRenderer.find("intel") != std::string::npos &&
+            (lowerRenderer.find("hd graphics") != std::string::npos || lowerRenderer.find("uhd graphics") != std::string::npos);
+        if (intelFragile && settings().overlayDraw) {
+            settings().overlayDraw = false;
+            vp::logf("[overlay] Intel integrated GPU detected - overlay disabled to prevent driver crashes."
+                     " Modules still tick. Set overlay.draw=1 in config.ini to force it on.");
+        }
+    }
+
     if (settings().overlayDraw) overlay.renderFrame();
     return overlay.originalSwap_ ? overlay.originalSwap_(deviceContext) : TRUE;
 }
