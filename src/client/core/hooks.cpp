@@ -1,6 +1,8 @@
 ﻿#include "client/modules/module.h"
 #include "client/core/hooks.h"
 
+#include <shlobj.h>
+
 #include "MinHook.h"
 
 #include "client/core/config.h"
@@ -144,8 +146,38 @@ void Overlay::detachWindow() {
     originalProc_ = nullptr;
 }
 
+// Poll config.ini for external edits once per second. Lets the injector
+// (which writes to the same file) toggle modules and tweak settings live,
+// so Intel iGPU users who have the in-game overlay disabled still have a
+// way to drive the client.
+void Overlay::pollConfigReload() {
+    static DWORD lastCheck = 0;
+    static FILETIME lastWrite{};
+    const DWORD now = GetTickCount();
+    if (lastCheck != 0 && now - lastCheck < 1000) return;
+    lastCheck = now;
+
+    char buffer[MAX_PATH]{};
+    if (FAILED(SHGetFolderPathA(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, buffer))) return;
+    const std::string path = std::string(buffer) + "\\Vesper\\config.ini";
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &data)) return;
+    const FILETIME current = data.ftLastWriteTime;
+    if (lastWrite.dwHighDateTime == 0 && lastWrite.dwLowDateTime == 0) {
+        lastWrite = current;
+        return;
+    }
+    if (CompareFileTime(&lastWrite, &current) == 0) return;
+    lastWrite = current;
+    // The in-game menu may hold open handles the save path doesn't; we only
+    // reload here, we never overwrite from this thread.
+    loadConfig();
+    vp::logf("[config] external edit reloaded");
+}
+
 BOOL WINAPI Overlay::hookedSwapBuffers(HDC deviceContext) {
     Overlay& overlay = Overlay::instance();
+    overlay.pollConfigReload();
 
     // First-frame GPU vendor check: ig9icd64 (Intel UHD on mobile Kaby Lake
     // and earlier) fault-crashes inside wglSwapBuffers the moment this

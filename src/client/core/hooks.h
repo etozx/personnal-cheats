@@ -31,6 +31,7 @@ private:
     void renderFrame();
     bool attachWindow();
     void detachWindow();
+    void pollConfigReload();
 
     bool installed_ = false;
     bool initialized_ = false;
